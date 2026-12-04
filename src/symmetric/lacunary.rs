@@ -49,17 +49,17 @@ impl LacunarySeal {
         }
     }
 
-    /// Computes a Synthetic IV (SIV) binding `(master_key, base_nonce, aad_digest, plaintext)`.
-    /// Provides full Nonce-Misuse Resistant AEAD (MRAE): even under identical `(key, nonce, aad, length)`,
-    /// any 1-bit plaintext difference produces completely distinct SIV and ciphertext blocks and rejects
-    /// all cross-message block splicing.
-    fn derive_siv(&self, aad_digest: U256, plaintext: &[u8]) -> U256 {
-        let mut siv_sp = AeonSponge::new(0x4C41_435F_5349_5631);
+    /// Computes a Synthetic IV (SIV) over the fixed-width padded plaintext stream (`num_blocks * 14` bytes),
+    /// binding `(master_key, base_nonce, aad_digest, padded_stream)`.
+    /// Hashing the fixed-width padded stream ensures constant-time verification length in `open()`
+    /// regardless of whether a forged ciphertext decrypts to an out-of-bounds length header.
+    fn derive_siv(&self, aad_digest: U256, padded_stream: &[u8]) -> U256 {
+        let mut siv_sp = AeonSponge::new(0x4C41_435F_5349_5632);
         siv_sp.absorb_u256(self.master_key);
         siv_sp.absorb_u256(self.base_nonce);
         siv_sp.absorb_u256(aad_digest);
-        siv_sp.absorb_u256(U256::from_u64(plaintext.len() as u64));
-        siv_sp.absorb_bytes(plaintext);
+        siv_sp.absorb_u256(U256::from_u64(padded_stream.len() as u64));
+        siv_sp.absorb_bytes(padded_stream);
         siv_sp.squeeze_u256()
     }
 
@@ -127,14 +127,14 @@ impl LacunarySeal {
 
     pub fn seal(&self, aad: &[u8], plaintext: &[u8]) -> Vec<u8> {
         let aad_digest = AeonSponge::hash_u256(0x4C41_435F_4141_4432, aad);
-        let siv = self.derive_siv(aad_digest, plaintext);
         let total_len = plaintext.len() as u64;
+        let num_blocks_usize = (8 + plaintext.len()).div_ceil(LACUNARY_BLOCK_PLAIN_BYTES);
+        let mut stream = vec![0u8; num_blocks_usize * LACUNARY_BLOCK_PLAIN_BYTES];
+        stream[..8].copy_from_slice(&total_len.to_le_bytes());
+        stream[8..8 + plaintext.len()].copy_from_slice(plaintext);
 
-        let mut stream = Vec::with_capacity(8 + plaintext.len());
-        stream.extend_from_slice(&total_len.to_le_bytes());
-        stream.extend_from_slice(plaintext);
-
-        let chunks: Vec<&[u8]> = stream.chunks(LACUNARY_BLOCK_PLAIN_BYTES).collect();
+        let siv = self.derive_siv(aad_digest, &stream);
+        let chunks: Vec<&[u8]> = stream.chunks_exact(LACUNARY_BLOCK_PLAIN_BYTES).collect();
         let num_blocks = chunks.len() as u64;
         let mut out = Vec::with_capacity(
             LACUNARY_SIV_BYTES + (num_blocks as usize) * LACUNARY_BLOCK_CIPHER_BYTES,
@@ -257,8 +257,8 @@ impl LacunarySeal {
         }
         all_ok_mask &= ct_eq_u64(pad_or as u64, 0);
 
-        // Verify whole-message SIV binding in constant time (blocks nonce-misuse prefix leak & splicing)
-        let expected_siv = self.derive_siv(aad_digest, &recovered_stream[8..8 + safe_len]);
+        // Verify whole-message SIV binding over the full fixed-width recovered stream in constant time
+        let expected_siv = self.derive_siv(aad_digest, &recovered_stream);
         all_ok_mask &= expected_siv.ct_eq(&siv);
 
         if black_box(all_ok_mask) != 1 {

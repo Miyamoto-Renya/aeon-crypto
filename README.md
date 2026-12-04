@@ -17,7 +17,7 @@ It uses **no** finite fields ($\mathbb{F}_{2^n}$), **no** S-Box lookup tables, *
 | **AEON-256 & AeonSponge** | `src/symmetric/aeon256.rs` | 10-round S-Box-free block/stream cipher; hermetic 768-bit sponge XOF (256-bit rate + 512-bit capacity, `10*1` padding) |
 | **AEON-Lacunary Seal** | `src/symmetric/lacunary.rs` | 3-stratum self-authenticating SIV-AEAD via Liouville lacunary numbers (Nonce-Misuse Resistant SIV + Sponge-KDF, constant-time 192-bit division) |
 | **FULCRUM-∞** | `src/integrity/fulcrum.rs` | Full 255-bit entropy lazy Mahler transcendental evaluation + Sponge-PRF dynamic zoom-in integrity oracle |
-| **AEON-ZK Sign** | `src/asymmetric/zk_sign.rs` | **2-round** Dual-Mirror transcendental OWF (`PK = 32 B`) + 219-round (>128-bit soundness) MPC-in-the-Head signature over $\mathbb{Z}/2^{256}\mathbb{Z}$ |
+| **AEON-ZK Sign** | `src/asymmetric/zk_sign.rs` | **2-round** Dual-Mirror OWF with Davies–Meyer feed-forward (`PK = F_2(F_1(SK)) + SK`, `32 B`) + 219-round (>128-bit soundness) MPC-in-the-Head signature over $\mathbb{Z}/2^{256}\mathbb{Z}$ |
 | **MF-KEM-640** | `src/asymmetric/mf_kem.rs` | Cross-radix ($\mathbb{Z}_2 \bowtie \mathbb{Z}_{524287}$) KEM ($n=640$, deterministic DFR = 0%, constant-time FO-CCA2) |
 | **EBAST-KEM v2** | `src/asymmetric/ebast.rs` | Nonlinear Euler-coupled KEM over $(\mathbb{Z}/2^{16}\mathbb{Z})[X]/(X^{1024}+1)$ with dense CBD secrets & pure-integer Banach contraction (`PK = 6,176 B`, `CT = 1,664 B`) |
 

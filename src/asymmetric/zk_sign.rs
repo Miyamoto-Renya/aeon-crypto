@@ -10,9 +10,10 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 pub const MIN_ZK_ROUNDS: usize = 219;
 pub const DEFAULT_ZK_ROUNDS: usize = 219;
 
-/// Number of composed Dual-Mirror Mahler-Euler OWF rounds (`PK = F_2(F_1(SK))`).
-/// 2 rounds ensure every output bit (including low bits mod 2^k) depends on all 256 input bits,
-/// blocking both-ends simultaneous 2-adic lifting attacks (restoring full 256-bit classical / 128-bit PQ security).
+/// Number of composed Dual-Mirror Mahler-Euler OWF rounds with Davies-Meyer feed-forward:
+/// `PK = F_2(F_1(SK)) + SK mod 2^256`.
+/// Composing 2 rounds diffuses middle bits of `SK` into low bits of `F_2(F_1(SK))` (blocking
+/// both-ends 2-adic lifting), while adding `+ SK` blocks independent layer-peeling inversion of `F_2`.
 pub const OWF_ROUNDS: usize = 2;
 
 const NONLINEAR_MAHLER_SQUARINGS: usize = 7;
@@ -102,12 +103,13 @@ fn eval_dual_mirror_round(params: &OwfRoundParams, x: U256) -> U256 {
         .wrapping_add(cross)
 }
 
-/// Evaluates the 2-round 32-byte Dual-Mirror Mahler-Euler Transcendental One-Way Function:
-/// `PK = F_2(F_1(SK)) mod 2^256`.
+/// Evaluates the 2-round 32-byte Dual-Mirror Mahler-Euler Transcendental One-Way Function
+/// with Davies-Meyer feed-forward: `PK = F_2(F_1(SK)) + SK mod 2^256`.
+/// Feed-forward prevents independent layer-by-layer peeling (`F_2^-1` then `F_1^-1`).
 pub fn eval_dual_mirror_owf(sk: U256) -> U256 {
     let params = &*OWF_PARAMS;
     let mid = eval_dual_mirror_round(&params.rounds[0], sk);
-    eval_dual_mirror_round(&params.rounds[1], mid)
+    eval_dual_mirror_round(&params.rounds[1], mid).wrapping_add(sk)
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -539,7 +541,8 @@ impl ZkSecretKey {
                     if owf_r == 0 {
                         debug_assert_eq!(round_out_p, x_sh[1][p]);
                     } else {
-                        y_shares[p] = round_out_p;
+                        // Davies-Meyer feed-forward (+ SK): 100% linear (0 extra MPC gates)
+                        y_shares[p] = round_out_p.wrapping_add(x_sh[0][p]);
                     }
                 }
                 g_idx += 1;
@@ -774,8 +777,12 @@ impl ZkPublicKey {
                     if expected_out_e.ct_eq(&x_e[1]) != 1 {
                         return Err(CryptoError::InvalidSignature);
                     }
-                } else if ve.y_share.ct_eq(&expected_out_e) != 1 {
-                    return Err(CryptoError::InvalidSignature);
+                } else {
+                    // Enforce Davies-Meyer feed-forward: y_e == F_2(mid)_e + SK_e
+                    let expected_ye = expected_out_e.wrapping_add(x_e[0]);
+                    if ve.y_share.ct_eq(&expected_ye) != 1 {
+                        return Err(CryptoError::InvalidSignature);
+                    }
                 }
                 g_idx += 1;
             }

@@ -74,8 +74,8 @@ Because pure 2-adic power series are T-functions ($|F(x)-F(y)|_2 \le |x-y|_2$), 
 
 ## 5. AEON-OWF & AEON-ZK Sign: 2-Round Dual-Mirror OWF & Ring MPC-in-the-Head Signature
 
-* **2-Round Dual-Mirror OWF (`PK = F_2(F_1(SK))`)**:
-  Each round evaluates $\Phi_1(2x+6) + \Phi_2(2\mathcal{J}_{256}(x)+10) + x + \mathcal{J}_{256}(x) + \gamma(2x+1)(2\mathcal{J}_{256}(x)+3) \pmod{2^{256}}$. Composing 2 rounds ensures every output bit (including low bits $\bmod 2^k$) depends on all 256 input bits, blocking both-ends simultaneous 2-adic lifting attacks.
+* **2-Round Dual-Mirror OWF with Davies–Meyer Feed-Forward (`PK = F_2(F_1(SK)) + SK`)**:
+  Each round evaluates $\Phi_1(2x+6) + \Phi_2(2\mathcal{J}_{256}(x)+10) + x + \mathcal{J}_{256}(x) + \gamma(2x+1)(2\mathcal{J}_{256}(x)+3) \pmod{2^{256}}$. Composing 2 rounds diffuses middle bits of `SK` into low bits of $F_2(F_1(SK))$ (blocking both-ends simultaneous 2-adic lifting), while adding the linear feed-forward $+ SK \pmod{2^{256}}$ (0 extra MPC multiplication gates) blocks independent layer-by-layer peeling ($F_2^{-1}$ followed by $F_1^{-1}$).
 * **MPC-in-the-Head over $\mathbb{Z}/2^{256}\mathbb{Z}$**:
   * Exploits the local-ring property of $\mathbb{Z}/2^{256}\mathbb{Z}$ (no nontrivial idempotents: $b(b-1) \equiv 0 \iff b \in \{0, 1\}$) and linearity of $\mathcal{J}_{256}$ on additive bit shares.
   * Aligns bit-check masks so all 3 parties output $z_p = 0$ identically, and aligns the Round-1 cross-product mask via $\gamma_1^{-1}$ so `mid_p == x2_p` identically (zero extra commitment bytes, perfect ZK).
