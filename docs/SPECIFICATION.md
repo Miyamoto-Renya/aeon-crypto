@@ -55,7 +55,7 @@ Because pure 2-adic power series are T-functions ($|F(x)-F(y)|_2 \le |x-y|_2$), 
 
 `LacunarySeal` combines confidentiality and per-block integrity using Liouville lacunary numbers without GHASH or Poly1305:
 
-* **Per-Block Sponge-KDF**: Derives domain-separated `(blk_key, blk_nonce, tau_k, omega)` from `(master_key, base_nonce, aad_digest, block_index, num_blocks, is_final)`, preventing sequential counter-nonce splice attacks.
+* **Nonce-Misuse Resistant SIV + Per-Block Sponge-KDF**: Computes a whole-message 32-byte Synthetic IV (`siv = AeonSponge(master_key, base_nonce, aad_digest, len, plaintext)`) prepended to the ciphertext, and derives domain-separated `(blk_key, blk_nonce, tau_k, omega)` from `(master_key, base_nonce, aad_digest, siv, block_index, num_blocks, is_final)`. Even under identical `(key, nonce, AAD, length)`, any 1-bit plaintext difference changes every block completely and rejects all cross-message block splicing.
 * **Three Internal Geometric Strata**:
   1. **Bits `[0..124)`**: Signed Archimedean polynomial $M(\tau_k)$ packing 112 bits of plaintext (eight 14-bit signed coefficients) + final-block canary $m_8 \in \{1, 3\}$, extracted via constant-time 192-bit division (`ct_div_rem_u192_by_u64`).
   2. **Bits `[124..136)`**: Liouville Lacunary Sea (exact zero remainder after 9 divisions).

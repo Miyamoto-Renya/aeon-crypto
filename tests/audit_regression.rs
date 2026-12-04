@@ -77,16 +77,16 @@ fn audit_3_lacunary_sequential_counter_nonce_splice_rejection() {
     let seal_1 = LacunarySeal::new(&key, &nonce_1);
 
     let aad = b"seq-nonce-channel";
-    let msg_a = [0x11u8; 32]; // 3 Lacunary blocks (96 bytes ciphertext)
+    let msg_a = [0x11u8; 32]; // 32B SIV + 3 Lacunary blocks = 128 bytes ciphertext
     let msg_b = [0x22u8; 32];
 
     let ct_0 = seal_0.seal(aad, &msg_a);
     let ct_1 = seal_1.seal(aad, &msg_b);
-    assert_eq!(ct_0.len(), 96);
+    assert_eq!(ct_0.len(), 128);
 
     // Attempt to splice block 1 of message N=0 into block 0 of message N=1
     let mut spliced = ct_1.clone();
-    spliced[0..32].copy_from_slice(&ct_0[32..64]);
+    spliced[32..64].copy_from_slice(&ct_0[64..96]);
     assert!(seal_1.open(aad, &spliced).is_err());
 }
 
@@ -313,5 +313,43 @@ fn audit_8_ebast_mod2_inverse_blocks_sparse_support_collapse() {
                 "{label} collapsed to non-uniform weight {weight} (expected ~512 Haar-uniform)!"
             );
         }
+    }
+}
+
+#[test]
+fn audit_9_lacunary_siv_nonce_misuse_and_splice_resistance() {
+    let seal = LacunarySeal::new(&[0x07u8; 32], &[0x09u8; 32]);
+    let aad = b"hdr";
+
+    // Exact nonce-misuse scenario: identical key, nonce, AAD, and length, differing by 1 bit in last block
+    let m1 = vec![0xAAu8; 14 * 5 - 8];
+    let mut m2 = m1.clone();
+    let last = m2.len() - 1;
+    m2[last] ^= 1;
+
+    let c1 = seal.seal(aad, &m1);
+    let c2 = seal.seal(aad, &m2);
+    assert_eq!(c1.len(), 32 + 5 * 32);
+    assert_eq!(c2.len(), 32 + 5 * 32);
+    assert_eq!(seal.open(aad, &c1).unwrap(), m1);
+    assert_eq!(seal.open(aad, &c2).unwrap(), m2);
+
+    // 1. ZERO identical 32-byte blocks (neither SIV header nor any prefix block 0..4)
+    for blk in 0..(c1.len() / 32) {
+        assert_ne!(
+            &c1[blk * 32..(blk + 1) * 32],
+            &c2[blk * 32..(blk + 1) * 32],
+            "Block {blk} leaked prefix equality under nonce reuse!"
+        );
+    }
+
+    // 2. Cross-message splicing of ANY block (including SIV or body blocks) MUST fail verification
+    for blk in 0..(c1.len() / 32) {
+        let mut spliced = c1.clone();
+        spliced[blk * 32..(blk + 1) * 32].copy_from_slice(&c2[blk * 32..(blk + 1) * 32]);
+        assert!(
+            seal.open(aad, &spliced).is_err(),
+            "Cross-message splice at block {blk} under reused nonce must be rejected!"
+        );
     }
 }

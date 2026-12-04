@@ -15,7 +15,7 @@ It uses **no** finite fields ($\mathbb{F}_{2^n}$), **no** S-Box lookup tables, *
 | :--- | :--- | :--- |
 | **2-Adic Arithmetic & Series** | `src/padic/u256.rs`, `series.rs` | Constant-time $\bmod\ 2^{256}$ arithmetic, $\mathcal{J}_{256}$ adelic mirror involution, 258-term Euler $n!$ series, 8-stage adaptive-precision Newton reversion |
 | **AEON-256 & AeonSponge** | `src/symmetric/aeon256.rs` | 10-round S-Box-free block/stream cipher; hermetic 768-bit sponge XOF (256-bit rate + 512-bit capacity, `10*1` padding) |
-| **AEON-Lacunary Seal** | `src/symmetric/lacunary.rs` | 3-stratum self-authenticating AEAD via Liouville lacunary numbers (Sponge-KDF per-block isolation, constant-time 192-bit division) |
+| **AEON-Lacunary Seal** | `src/symmetric/lacunary.rs` | 3-stratum self-authenticating SIV-AEAD via Liouville lacunary numbers (Nonce-Misuse Resistant SIV + Sponge-KDF, constant-time 192-bit division) |
 | **FULCRUM-∞** | `src/integrity/fulcrum.rs` | Full 255-bit entropy lazy Mahler transcendental evaluation + Sponge-PRF dynamic zoom-in integrity oracle |
 | **AEON-ZK Sign** | `src/asymmetric/zk_sign.rs` | **2-round** Dual-Mirror transcendental OWF (`PK = 32 B`) + 219-round (>128-bit soundness) MPC-in-the-Head signature over $\mathbb{Z}/2^{256}\mathbb{Z}$ |
 | **MF-KEM-640** | `src/asymmetric/mf_kem.rs` | Cross-radix ($\mathbb{Z}_2 \bowtie \mathbb{Z}_{524287}$) KEM ($n=640$, deterministic DFR = 0%, constant-time FO-CCA2) |
@@ -39,7 +39,7 @@ aeon-crypto/
 │   └── asymmetric/               # AEON-ZK Sign, MF-KEM-640, EBAST-KEM v2
 ├── tests/
 │   ├── suite_verification.rs     # Algebraic identities, avalanche (SAC), and integrity tests
-│   ├── audit_regression.rs       # Security audit regression test suite (8 tests)
+│   ├── audit_regression.rs       # Security audit regression test suite (9 tests)
 │   └── e2e_protocol.rs           # End-to-end hybrid protocol test
 └── examples/
     └── full_suite_demo.rs        # Full-stack demo and benchmark

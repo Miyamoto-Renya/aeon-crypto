@@ -6,6 +6,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 
 pub const LACUNARY_BLOCK_PLAIN_BYTES: usize = 14;
 pub const LACUNARY_BLOCK_CIPHER_BYTES: usize = 32;
+pub const LACUNARY_SIV_BYTES: usize = 32;
 const LACUNARY_HORIZON_BITS: usize = 136;
 
 /// Constant-time 192-bit unsigned division by `d > 0`: returns `(quotient, remainder)`.
@@ -48,19 +49,35 @@ impl LacunarySeal {
         }
     }
 
-    /// Derives strictly domain-separated per-block cipher, radix `tau_k`, and `tau_lac` via `AeonSponge`.
-    /// Prevents any collision across sequential counter nonces or differing block positions.
+    /// Computes a Synthetic IV (SIV) binding `(master_key, base_nonce, aad_digest, plaintext)`.
+    /// Provides full Nonce-Misuse Resistant AEAD (MRAE): even under identical `(key, nonce, aad, length)`,
+    /// any 1-bit plaintext difference produces completely distinct SIV and ciphertext blocks and rejects
+    /// all cross-message block splicing.
+    fn derive_siv(&self, aad_digest: U256, plaintext: &[u8]) -> U256 {
+        let mut siv_sp = AeonSponge::new(0x4C41_435F_5349_5631);
+        siv_sp.absorb_u256(self.master_key);
+        siv_sp.absorb_u256(self.base_nonce);
+        siv_sp.absorb_u256(aad_digest);
+        siv_sp.absorb_u256(U256::from_u64(plaintext.len() as u64));
+        siv_sp.absorb_bytes(plaintext);
+        siv_sp.squeeze_u256()
+    }
+
+    /// Derives strictly domain-separated per-block cipher, radix `tau_k`, and `tau_lac` via `AeonSponge`,
+    /// bound to the full-message `siv` so no block context can ever be replayed or spliced across messages.
     fn derive_block_context(
         &self,
         aad_digest: U256,
+        siv: U256,
         block_index: u64,
         num_blocks: u64,
         is_final: bool,
     ) -> (Aeon256, u64, U256, i64) {
-        let mut kdf = AeonSponge::new(0x4C41_435F_424C_4B31);
+        let mut kdf = AeonSponge::new(0x4C41_435F_424C_4B32);
         kdf.absorb_u256(self.master_key);
         kdf.absorb_u256(self.base_nonce);
         kdf.absorb_u256(aad_digest);
+        kdf.absorb_u256(siv);
         kdf.absorb_u256(U256([
             block_index,
             num_blocks,
@@ -110,6 +127,7 @@ impl LacunarySeal {
 
     pub fn seal(&self, aad: &[u8], plaintext: &[u8]) -> Vec<u8> {
         let aad_digest = AeonSponge::hash_u256(0x4C41_435F_4141_4432, aad);
+        let siv = self.derive_siv(aad_digest, plaintext);
         let total_len = plaintext.len() as u64;
 
         let mut stream = Vec::with_capacity(8 + plaintext.len());
@@ -118,12 +136,15 @@ impl LacunarySeal {
 
         let chunks: Vec<&[u8]> = stream.chunks(LACUNARY_BLOCK_PLAIN_BYTES).collect();
         let num_blocks = chunks.len() as u64;
-        let mut out = Vec::with_capacity((num_blocks as usize) * LACUNARY_BLOCK_CIPHER_BYTES);
+        let mut out = Vec::with_capacity(
+            LACUNARY_SIV_BYTES + (num_blocks as usize) * LACUNARY_BLOCK_CIPHER_BYTES,
+        );
+        out.extend_from_slice(&siv.to_le_bytes());
 
         for (idx, chunk) in chunks.into_iter().enumerate() {
             let is_final = (idx as u64) + 1 == num_blocks;
             let (cipher, _tau_k, tau_lac, canary_m8) =
-                self.derive_block_context(aad_digest, idx as u64, num_blocks, is_final);
+                self.derive_block_context(aad_digest, siv, idx as u64, num_blocks, is_final);
 
             let mut block_buf = [0u8; 16];
             block_buf[..chunk.len()].copy_from_slice(chunk);
@@ -142,23 +163,29 @@ impl LacunarySeal {
         out
     }
 
-    /// Constant-time multi-block verification and decryption (no `BigInt`, no per-block early exits).
+    /// Constant-time multi-block SIV verification and decryption (no `BigInt`, no per-block early exits).
     pub fn open(&self, aad: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>> {
-        if ciphertext.is_empty() || !ciphertext.len().is_multiple_of(LACUNARY_BLOCK_CIPHER_BYTES) {
+        if ciphertext.len() < LACUNARY_SIV_BYTES + LACUNARY_BLOCK_CIPHER_BYTES
+            || !ciphertext.len().is_multiple_of(LACUNARY_BLOCK_CIPHER_BYTES)
+        {
             return Err(CryptoError::InvalidCiphertext);
         }
         let aad_digest = AeonSponge::hash_u256(0x4C41_435F_4141_4432, aad);
-        let num_blocks = (ciphertext.len() / LACUNARY_BLOCK_CIPHER_BYTES) as u64;
+        let mut siv_arr = [0u8; 32];
+        siv_arr.copy_from_slice(&ciphertext[..LACUNARY_SIV_BYTES]);
+        let siv = U256::from_le_bytes(&siv_arr);
+        let ct_body = &ciphertext[LACUNARY_SIV_BYTES..];
+        let num_blocks = (ct_body.len() / LACUNARY_BLOCK_CIPHER_BYTES) as u64;
 
         let mut recovered_stream =
             Vec::with_capacity((num_blocks as usize) * LACUNARY_BLOCK_PLAIN_BYTES);
         // Accumulates 1 if ALL checks pass across ALL blocks, 0 if ANY check fails
         let mut all_ok_mask = 1u64;
 
-        for (idx, ct_chunk) in ciphertext.chunks_exact(LACUNARY_BLOCK_CIPHER_BYTES).enumerate() {
+        for (idx, ct_chunk) in ct_body.chunks_exact(LACUNARY_BLOCK_CIPHER_BYTES).enumerate() {
             let is_final = (idx as u64) + 1 == num_blocks;
             let (cipher, tau_k, tau_lac, expected_canary) =
-                self.derive_block_context(aad_digest, idx as u64, num_blocks, is_final);
+                self.derive_block_context(aad_digest, siv, idx as u64, num_blocks, is_final);
 
             let mut ct_arr = [0u8; 32];
             ct_arr.copy_from_slice(ct_chunk);
@@ -229,6 +256,10 @@ impl LacunarySeal {
             pad_or |= black_box(b & is_pad);
         }
         all_ok_mask &= ct_eq_u64(pad_or as u64, 0);
+
+        // Verify whole-message SIV binding in constant time (blocks nonce-misuse prefix leak & splicing)
+        let expected_siv = self.derive_siv(aad_digest, &recovered_stream[8..8 + safe_len]);
+        all_ok_mask &= expected_siv.ct_eq(&siv);
 
         if black_box(all_ok_mask) != 1 {
             recovered_stream.zeroize();
