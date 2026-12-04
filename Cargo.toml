@@ -1,0 +1,15 @@
+[package]
+name = "aeon-crypto"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Experimental 2-adic transcendental and Eisenstein local-ring cryptography suite in pure Rust"
+
+[dependencies]
+getrandom = "0.4.3"
+num-bigint = "0.5.1"
+num-integer = "0.1.47"
+num-traits = "0.2.19"
+serde = { version = "1.0.229", features = ["derive"] }
+thiserror = "2.0.21"
+zeroize = { version = "1.9.2", features = ["derive"] }

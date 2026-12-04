@@ -1,0 +1,317 @@
+use aeon_crypto::asymmetric::{
+    eval_dual_mirror_owf, EbastCiphertext, EbastPublicKey, EBAST_CT_BYTES, EBAST_PK_BYTES,
+    EBAST_RING_DIM, MIN_ZK_ROUNDS, OWF_ROUNDS,
+};
+use aeon_crypto::{
+    Aeon256, AeonSponge, EbastKem, FulcrumOracle, LacunarySeal, MfKem256, TranscendentalRng,
+    ZkSecretKey, U256,
+};
+
+#[test]
+fn audit_1_zk_sign_secret_seed_isolation_and_219_round_enforcement() {
+    let sk = ZkSecretKey::from_seed([0x5A; 32]);
+    let pk = sk.public_key();
+    let msg = b"Audit regression test message";
+
+    // Even if caller passes < 219 rounds, sign_with_rounds clamps up to MIN_ZK_ROUNDS (219)
+    let sig = sk.sign_with_rounds(msg, 1);
+    assert_eq!(sig.rounds.len(), MIN_ZK_ROUNDS);
+    assert_eq!(MIN_ZK_ROUNDS, 219);
+    assert!(pk.verify(msg, &sig).is_ok());
+
+    // Truncating rounds below 219 (e.g., 1 round or 218 rounds) MUST be rejected by verify()
+    let mut truncated_1 = sig.clone();
+    truncated_1.rounds.truncate(1);
+    assert!(pk.verify(msg, &truncated_1).is_err());
+
+    let mut truncated_218 = sig.clone();
+    truncated_218.rounds.truncate(218);
+    assert!(pk.verify(msg, &truncated_218).is_err());
+
+    // Verify public `salt` CANNOT reproduce any party seed
+    let mut pub_rng = TranscendentalRng::from_seed(&sig.salt, 0x5A4B_5345_4352);
+    let guessed_seed = pub_rng.next_u256().to_le_bytes();
+    for ro in &sig.rounds {
+        assert_ne!(ro.view_e.party_seed, guessed_seed);
+        assert_ne!(ro.view_next.party_seed, guessed_seed);
+    }
+}
+
+#[test]
+fn audit_2_aeon256_zero_key_or_nonce_bit_loss_exhaustive_512_bits() {
+    let base_key = U256::from_le_bytes(&[0xA5; 32]);
+    let base_nonce = U256::from_le_bytes(&[0x3C; 32]);
+    let pt = U256::from_le_bytes(b"Exhaustive 512-bit sensitivity!!");
+    let base_ct = Aeon256::from_u256(base_key, base_nonce).encrypt_u256(pt);
+
+    // Flip EVERY single bit 0..256 of master_key (especially bit 0!)
+    for bit in 0..256 {
+        let mut k2 = base_key;
+        k2.flip_bit(bit);
+        let ct2 = Aeon256::from_u256(k2, base_nonce).encrypt_u256(pt);
+        assert_ne!(base_ct, ct2, "Key bit {bit} was ignored!");
+        let hamming = (base_ct ^ ct2).bit_count();
+        assert!((80..=176).contains(&hamming), "Weak diffusion on key bit {bit}: {hamming}");
+    }
+
+    // Flip EVERY single bit 0..256 of nonce (especially bit 255!)
+    for bit in 0..256 {
+        let mut n2 = base_nonce;
+        n2.flip_bit(bit);
+        let ct2 = Aeon256::from_u256(base_key, n2).encrypt_u256(pt);
+        assert_ne!(base_ct, ct2, "Nonce bit {bit} was ignored!");
+        let hamming = (base_ct ^ ct2).bit_count();
+        assert!((80..=176).contains(&hamming), "Weak diffusion on nonce bit {bit}: {hamming}");
+    }
+}
+
+#[test]
+fn audit_3_lacunary_sequential_counter_nonce_splice_rejection() {
+    let key = [0x7F; 32];
+    let mut nonce_0 = [0u8; 32];
+    let mut nonce_1 = [0u8; 32];
+    nonce_0[0] = 0;
+    nonce_1[0] = 1; // Sequential counter nonces N and N + 1!
+
+    let seal_0 = LacunarySeal::new(&key, &nonce_0);
+    let seal_1 = LacunarySeal::new(&key, &nonce_1);
+
+    let aad = b"seq-nonce-channel";
+    let msg_a = [0x11u8; 32]; // 3 Lacunary blocks (96 bytes ciphertext)
+    let msg_b = [0x22u8; 32];
+
+    let ct_0 = seal_0.seal(aad, &msg_a);
+    let ct_1 = seal_1.seal(aad, &msg_b);
+    assert_eq!(ct_0.len(), 96);
+
+    // Attempt to splice block 1 of message N=0 into block 0 of message N=1
+    let mut spliced = ct_1.clone();
+    spliced[0..32].copy_from_slice(&ct_0[32..64]);
+    assert!(seal_1.open(aad, &spliced).is_err());
+}
+
+#[test]
+fn audit_4_fulcrum_full_256bit_entropy_and_nonce_reuse_safety() {
+    let seed_base = [0x44u8; 32];
+    let mut seed_high_flip = seed_base;
+    seed_high_flip[31] ^= 0x80; // Flip bit 255 of secret seed (far above bit 48!)
+
+    let (tau_1, _) = FulcrumOracle::mahler_tau_at_precision(&seed_base, 256);
+    let (tau_2, _) = FulcrumOracle::mahler_tau_at_precision(&seed_high_flip, 256);
+    assert_ne!(tau_1, tau_2, "High seed bits must affect Mahler tau!");
+
+    // Check that reusing challenge_nonce across two messages does NOT cancel via XOR to raw delta
+    let nonce = [0x99u8; 32];
+    let m1 = b"Document version 1";
+    let m2 = b"Document version 2";
+    let p1 = FulcrumOracle::prove_zoom(&seed_base, m1, 0, 256, nonce);
+    let p2 = FulcrumOracle::prove_zoom(&seed_base, m2, 0, 256, nonce);
+    let (raw1, _) = FulcrumOracle::eval_data_raw_slice(&seed_base, m1, 0, 256);
+    let (raw2, _) = FulcrumOracle::eval_data_raw_slice(&seed_base, m2, 0, 256);
+
+    let tag_xor: Vec<u8> = p1.prf_tag.iter().zip(&p2.prf_tag).map(|(a, b)| a ^ b).collect();
+    let raw_xor: Vec<u8> = raw1.iter().zip(&raw2).map(|(a, b)| a ^ b).collect();
+    assert_ne!(tag_xor, raw_xor, "PRF tags must not leak XOR of raw polynomial evaluations!");
+}
+
+#[test]
+fn audit_5_sponge_padding_and_mf_kem_640_dimension() {
+    // Multi-rate padding injectivity check
+    let h_empty = AeonSponge::hash_u256(1, b"");
+    let h_zero = AeonSponge::hash_u256(1, &[0u8]);
+    let h_32 = AeonSponge::hash_u256(1, &[0u8; 32]);
+    assert_ne!(h_empty, h_zero);
+    assert_ne!(h_zero, h_32);
+
+    // Verify MF-KEM dimension is 640
+    assert_eq!(aeon_crypto::asymmetric::MF_DIM_N, 640);
+    let (pk, sk) = MfKem256::keygen_from_seed(&[0xFE; 32]);
+    let (ct, ss1) = MfKem256::encaps(&pk).unwrap();
+    let ss2 = MfKem256::decaps(&sk, &ct).unwrap();
+    assert_eq!(ss1, ss2);
+}
+
+#[test]
+fn audit_6_owf_2round_blocks_both_ends_lifting_and_link_tamper() {
+    assert_eq!(OWF_ROUNDS, 2);
+
+    // 1. Prove that flipping middle bits (127, 128) affects even the lowest 8 bits (including bit 0)
+    // of PK = F_2(F_1(SK)), destroying the 1-round both-ends simultaneous lifting attack!
+    let mut rng = TranscendentalRng::from_seed(&[0x22; 32], 0x4F57_4632);
+    for mid_bit in [127usize, 128usize] {
+        let mut lsb_flips = 0u32;
+        let mut low8_changed = 0u32;
+        let mut total_hamming = 0u32;
+        let trials = 64u32;
+        for _ in 0..trials {
+            let sk0 = rng.next_u256();
+            let mut sk1 = sk0;
+            sk1.flip_bit(mid_bit);
+            let pk0 = eval_dual_mirror_owf(sk0);
+            let pk1 = eval_dual_mirror_owf(sk1);
+            let diff = pk0 ^ pk1;
+            if (diff.0[0] & 1) == 1 {
+                lsb_flips += 1;
+            }
+            if (diff.0[0] & 0xFF) != 0 {
+                low8_changed += 1;
+            }
+            total_hamming += diff.bit_count();
+        }
+        assert!(
+            lsb_flips > 10 && lsb_flips < trials - 10,
+            "Middle bit {mid_bit} must diffuse to PK bit 0 (~50%): {lsb_flips}/{trials}"
+        );
+        assert!(
+            low8_changed >= trials - 2,
+            "Middle bit {mid_bit} must diffuse to PK mod 2^8: {low8_changed}/{trials}"
+        );
+        let avg_hamming = (total_hamming as f64) / (trials as f64);
+        assert!(
+            (110.0..=146.0).contains(&avg_hamming),
+            "Middle bit {mid_bit} full avalanche out of range: {avg_hamming}"
+        );
+    }
+
+    // 2. Verify tampering with Round 1 -> Round 2 linkage (`aux_link_r`) fails verification
+    let sk = ZkSecretKey::from_seed([0xCD; 32]);
+    let pk = sk.public_key();
+    let msg = b"2-round linkage integrity test";
+    let sig = sk.sign(msg);
+    assert!(pk.verify(msg, &sig).is_ok());
+
+    let mut tampered = sig.clone();
+    if let Some(ro) = tampered.rounds.iter_mut().find(|r| r.view_e.aux_link_r.is_some()) {
+        ro.view_e.aux_link_r = ro.view_e.aux_link_r.map(|v| v.wrapping_add(U256::ONE));
+    }
+    assert!(pk.verify(msg, &tampered).is_err());
+}
+
+#[test]
+fn audit_7_ebast_v2_eisenstein_trapdoor_and_low_bit_indistinguishability() {
+    assert_eq!(EBAST_RING_DIM, 1024);
+    assert_eq!(EBAST_PK_BYTES, 6176);
+    assert_eq!(EBAST_CT_BYTES, 1664);
+
+    let (pk, sk) = EbastKem::keygen_from_seed(&[0x73; 32]);
+    let pk_bytes = pk.to_packed_bytes();
+    assert_eq!(pk_bytes.len(), EBAST_PK_BYTES);
+    assert_eq!(EbastPublicKey::from_packed_bytes(&pk_bytes).unwrap(), pk);
+    assert!(EbastPublicKey::from_packed_bytes(&pk_bytes[..100]).is_err());
+
+    // Verify public ring elements H_1, H_2, H_3 are units in O = (Z/2^16Z)[X]/(X^1024 + 1)
+    // (odd coefficient parity sum, zero mod-2 valuation leakage)
+    for h in [&pk.h1, &pk.h2, &pk.h3] {
+        let parity: u16 = h.iter().fold(0u16, |acc, &x| acc ^ (x & 1));
+        assert_eq!(parity, 1, "Public quotient in Eisenstein local ring must be a unit!");
+    }
+
+    // Multi-seed exact Banach contraction roundtrip + low-bit leakage statistical check + CCA rejection
+    let mut rng = TranscendentalRng::from_seed(&[0xE2; 32], 0x4542_5632);
+    let mut low_bit_matches = 0u32;
+    let trials = 32u32;
+
+    for t in 0..trials {
+        let seed_32 = rng.next_u256().to_le_bytes();
+        let (ct, ss_enc) = EbastKem::encaps_deterministic(&pk, &seed_32);
+        assert_eq!(ct.to_bytes().len(), EBAST_CT_BYTES);
+        assert_eq!(EbastCiphertext::from_bytes(ct.to_bytes()).unwrap(), ct);
+
+        let ss_dec = EbastKem::decaps(&sk, &ct).unwrap();
+        assert_eq!(ss_enc, ss_dec, "Banach contraction failed on trial {t}");
+
+        // Check low-bit correlation between packed ciphertext bits and raw 256-bit seed
+        for i in 0..256usize {
+            let s_bit = (seed_32[i >> 3] >> (i & 7)) & 1;
+            let c_bit = (ct.packed[i >> 3] >> (i & 7)) & 1;
+            if s_bit == c_bit {
+                low_bit_matches += 1;
+            }
+        }
+
+        // IND-CCA2 implicit rejection on single-bit modifications across start, middle, and end
+        if t < 4 {
+            for idx in [0usize, EBAST_CT_BYTES / 2, EBAST_CT_BYTES - 1] {
+                let mut mod_ct = ct.clone();
+                mod_ct.packed[idx] ^= 0x01;
+                let ss_rej = EbastKem::decaps(&sk, &mod_ct).unwrap();
+                assert_ne!(ss_enc, ss_rej, "Modified ciphertext at byte {idx} must implicitly reject");
+            }
+        }
+    }
+
+    let total_bits = trials * 256; // 8,192 bits
+    let ratio = (low_bit_matches as f64) / (total_bits as f64);
+    assert!(
+        (0.45..=0.55).contains(&ratio),
+        "Ciphertext low bits must be statistically independent of seed bits: {ratio:.4}"
+    );
+}
+
+#[test]
+fn audit_8_ebast_mod2_inverse_blocks_sparse_support_collapse() {
+    // Black-box check on public key `(H_1, H_2, H_3)`:
+    // If `g_1 ≡ 1 (mod 2)` and `f` had sparse odd support (e.g. 145 entries), `H_1^-1 mod 2`
+    // would directly expose the sparse support of `f` (Hamming weight 145 instead of ~512),
+    // and `H_2 * H_1^-1 mod 2`, `H_3 * H_1^-1 mod 2` would expose sparse weights of `G_2, G_3`.
+    let sq_gf2 = |a: &[u8; EBAST_RING_DIM]| -> [u8; EBAST_RING_DIM] {
+        let mut out = [0u8; EBAST_RING_DIM];
+        for i in 0..(EBAST_RING_DIM / 2) {
+            out[2 * i] = (a[i] ^ a[i + EBAST_RING_DIM / 2]) & 1;
+        }
+        out
+    };
+    let mul_gf2 = |a: &[u8; EBAST_RING_DIM], b: &[u8; EBAST_RING_DIM]| -> [u8; EBAST_RING_DIM] {
+        let mut out = [0u8; EBAST_RING_DIM];
+        for i in 0..EBAST_RING_DIM {
+            if (a[i] & 1) != 0 {
+                for j in 0..EBAST_RING_DIM {
+                    let dst = (i + j) & (EBAST_RING_DIM - 1);
+                    out[dst] ^= b[j] & 1;
+                }
+            }
+        }
+        out
+    };
+
+    for seed_byte in [0x11u8, 0x22, 0x33, 0x44] {
+        let (pk, _sk) = EbastKem::keygen_from_seed(&[seed_byte; 32]);
+        let mut cur = [0u8; EBAST_RING_DIM];
+        let mut h2_m2 = [0u8; EBAST_RING_DIM];
+        let mut h3_m2 = [0u8; EBAST_RING_DIM];
+        for i in 0..EBAST_RING_DIM {
+            cur[i] = (pk.h1[i] & 1) as u8;
+            h2_m2[i] = (pk.h2[i] & 1) as u8;
+            h3_m2[i] = (pk.h3[i] & 1) as u8;
+        }
+        let mut h1_inv_m2 = cur;
+        for _ in 0..9 {
+            cur = sq_gf2(&cur);
+            h1_inv_m2 = mul_gf2(&h1_inv_m2, &cur);
+        }
+
+        // Verify H_1 * H_1^-1 ≡ 1 (mod 2)
+        let mut h1_m2 = [0u8; EBAST_RING_DIM];
+        for i in 0..EBAST_RING_DIM {
+            h1_m2[i] = (pk.h1[i] & 1) as u8;
+        }
+        let prod_chk = mul_gf2(&h1_m2, &h1_inv_m2);
+        assert_eq!(prod_chk[0], 1);
+        assert!(prod_chk[1..].iter().all(|&b| b == 0));
+
+        let g2_ratio_m2 = mul_gf2(&h2_m2, &h1_inv_m2);
+        let g3_ratio_m2 = mul_gf2(&h3_m2, &h1_inv_m2);
+
+        for (label, poly_m2) in [
+            ("H_1^-1 mod 2", &h1_inv_m2),
+            ("H_2 * H_1^-1 mod 2", &g2_ratio_m2),
+            ("H_3 * H_1^-1 mod 2", &g3_ratio_m2),
+        ] {
+            let weight: usize = poly_m2.iter().map(|&b| b as usize).sum();
+            assert!(
+                (430..=594).contains(&weight),
+                "{label} collapsed to non-uniform weight {weight} (expected ~512 Haar-uniform)!"
+            );
+        }
+    }
+}
