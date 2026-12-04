@@ -4,6 +4,12 @@ use num_bigint::BigUint;
 use num_traits::{One, Zero};
 use serde::{Deserialize, Serialize};
 
+/// Minimum accepted zoom slice width in bits for `verify_zoom` (prevents 0-bit / low-entropy bypass).
+pub const MIN_ZOOM_WIDTH_BITS: usize = 128;
+
+/// Maximum accepted total evaluation precision (`start_bit + width_bits`) in `verify_zoom` (prevents DoS).
+pub const MAX_ZOOM_TOTAL_BITS: usize = 65_536;
+
 /// Dynamic zoom-in integrity proof produced by `FulcrumOracle`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ZoomProof {
@@ -153,6 +159,15 @@ impl FulcrumOracle {
     }
 
     pub fn verify_zoom(secret_seed: &[u8; 32], data: &[u8], proof: &ZoomProof) -> bool {
+        if proof.width_bits < MIN_ZOOM_WIDTH_BITS {
+            return false;
+        }
+        let Some(total_bits) = proof.start_bit.checked_add(proof.width_bits) else {
+            return false;
+        };
+        if total_bits > MAX_ZOOM_TOTAL_BITS {
+            return false;
+        }
         let expected = Self::prove_zoom(
             secret_seed,
             data,
