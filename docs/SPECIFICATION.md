@@ -1,155 +1,139 @@
-# 초월 내성 암호 (Transcendental-Resistant Cryptography) 연구 및 구현 규격서
+# Transcendental-Resistant Cryptography (`aeon-crypto`) — Research Specification
 
-본 문서는 고대~근세 수학자들의 노트에서 발굴한 비대수적 원리를 $2$-진 정수환($\mathbb{Z}_2$) 초월 해석학 위에 결합하여 **수학적 증명, 보안 감사 패치, 공격 저항성 검증 및 상수 시간(Constant-Time) Rust 구현까지 완료된 전체 규격**을 수록한다.
+This document specifies the mathematical foundations, constructions, security boundaries, and empirical verification results of `aeon-crypto`, combining non-algebraic principles from classical number theory with 2-adic transcendental analysis over $\mathbb{Z}_2$ and Eisenstein local rings.
 
 > [!IMPORTANT]
-> **구조적 독립성 및 안전성 기반 원칙**
-> * 대칭 암호(`AEON-256`), 인증 암호(`Lacunary Seal`), 무결성 오라클(`FULCRUM-∞`), 전자서명(`AEON-ZK Sign`)은 유한체($\mathbb{F}_{2^n}$) S-Box, 유한군 이산로그(RSA/ECC), 격자 가설, 외부 표준 해시(SHA/GHASH)를 일절 사용하지 않고 순수 $\mathbb{Z}_2 / 2^{256}\mathbb{Z}_2$ 초월 급수와 아델릭 상반 반전만으로 자급자족한다.
-> * 공개키 암호화/캡슐화(KEM)는 6절의 대수기하·해석학적 경계 정리(기호 다항식 차수 분리, 그린버그 헨젤 선행 탐색, 실수 뉴턴-랩슨 비감김 해독 장벽)에 따라 **캐리 절삭 및 유계 섭동을 결합한 고차원 양자내성 트랩도어** 2종으로 구성된다: 소수-이진 이종 진법 행렬 기반 `MF-KEM-640`($n=640$)과, 소수체·NTT를 완전히 배제한 순수 $2$-진 아이젠슈타인 국소환 비선형 오일러–바나흐 트랩도어 `EBAST v2`($d=1024$)이다.
+> All core primitives in this suite are self-contained over $\mathbb{Z}_2 / 2^N\mathbb{Z}_2$ transcendental series and 2-adic local rings, using **no** finite fields ($\mathbb{F}_{2^n}$), **no** S-Box lookup tables, **no** finite-group discrete logarithms (RSA/ECC), and **no** external standard hashes (SHA/GHASH).
 
 ---
 
-## 1. 기반 수 체계 및 제1원리 증명
+## 1. Foundational Number System & First-Principles Proofs
 
-### 1.1 라이프니츠(1679)·오일러(1760)·말러(1929) 역진 무한 급수와 무오차 수렴
-현대 CPU의 $N$-bit 부호 없는 정수 산술(`mod 2^N`)은 실수($\mathbb{R}$)의 근사가 아니라 $2$-진 정수환 $\mathbb{Z}_2$의 수학적 오차 $0$비트 사영이다. 초거리 부등식 $|a+b|_2 \le \max(|a|_2, |b|_2)$에 의해 자리올림 오차 역전파 없이 유한 항 안에 정확히 수렴한다.
+### 1.1 Exact Zero-Error Convergence over $\mathbb{Z}_2$
+Modern CPU $N$-bit unsigned integer wrapping arithmetic (`mod 2^N`) is not an approximation of the real numbers $\mathbb{R}$, but an exact 0-bit-error projection of the 2-adic integer ring $\mathbb{Z}_2$. Transcendental series that diverge or suffer rounding errors in $\mathbb{R}$ converge exactly in a finite number of terms over $\mathbb{Z}_2$ via the ultrametric inequality $|a+b|_2 \le \max(|a|_2, |b|_2)$:
 
-* **오일러 팩토리얼 초월 급수** ($1760$년 상트페테르부르크 노트):
-  $$\tau_{\text{Euler}} = 1 + \sum_{n=1}^{\infty} c_n \cdot n! \in \mathbb{Z}_2 \quad (c_n \in \mathbb{Z}_2^\times)$$
-  르장드르 공식 $v_2(n!) = n - \text{popcount}(n) \to \infty$에 의해 $256$-bit 정밀도 기준 정확히 **$258$개 항**에서 $n! \equiv 0 \pmod{2^{256}}$이 되어 오차 $0$비트로 종료된다.
-* **말러 스케일 점프 초월 급수** ($1929$년 괴팅겐 노트):
-  $$\tau_{\text{Mahler}} = 1 + \sum_{k=0}^{\infty} c_k \cdot z_0^{2^k} \in \mathbb{Z}_2 \quad (z_0 \in 2\mathbb{Z}_2 \setminus \{0\},\; c_k \in \mathbb{Z}_2^\times)$$
-  말러 초월성 정리에 의해 비영 대수적 입력에서 초월수 값을 생성하며, $256$-bit 정밀도 기준 **고정 $8$단계** 만에 오차 $0$비트로 종료된다.
+* **Euler Factorial Transcendental Series (1760)**:
+  $$\tau_{\text{Euler}} = 1 + \sum_{n=1}^{\infty} c_n \cdot n! \in \mathbb{Z}_2 \quad (c_n \in \{1, 3, 5, 7\})$$
+  Because $v_2(n!) = n - \text{popcount}(n) \to \infty$, at 256-bit precision $n! \equiv 0 \pmod{2^{256}}$ for all $n \ge 258$, terminating exactly in **258 terms** with 0-bit error.
+* **Mahler Scale-Jump Transcendental Series (1929)**:
+  $$\tau_{\text{Mahler}} = 1 + \sum_{k=0}^{\infty} (\pm 1) \cdot z_0^{2^k} \in \mathbb{Z}_2 \quad (z_0 \in 2\mathbb{Z}_2 \cap \mathbb{Q}\setminus\{0\})$$
+  Transcendental over $\mathbb{Q}$ by Mahler's theorem, terminating exactly in **8 squarings** at 256-bit precision.
 
-### 1.2 LLL + 헨젤 외삽 공격 면역 정리
-비밀 원소 $\alpha \in \mathbb{Z}_2$의 하위 $64$비트만 노출되었을 때 LLL 격자 기저 축소와 뉴턴-헨젤 리프팅으로 미공개 상위 $64$비트(`[64..128)`)를 예측하는 실험 결과:
+### 1.2 Resistance to LLL + Hensel Extrapolation
+When the lower 64 bits of a secret element $\alpha \in \mathbb{Z}_2$ are exposed and an attacker attempts LLL lattice basis reduction followed by Newton–Hensel lifting to predict the undisclosed upper 64 bits (`[64..128)`), algebraic irrationals collapse completely once their minimal polynomial is recovered, whereas transcendental elements block extrapolation at all degrees:
 
-| 대상 원소 ($\mathbb{Z}_2$) | 최소다항식 유무 | 차수 $d=3$ LLL 최단 노름 $\|P\|_2$ | $\bmod 2^{128}$ 영점 유지 | 미공개 상위 $64$비트 적중률 |
+| Target Element ($\mathbb{Z}_2$) | Minimal Polynomial | Degree $d=3$ LLL Shortest Norm $\|P\|_2$ | Root Preserved $\bmod 2^{128}$ | Upper 64-bit Prediction Accuracy |
 | :--- | :---: | :---: | :---: | :---: |
-| 대수적 무리수 ($x^3+2x-5=0$) | 존재 | $5.48$ (진짜 다항식 발각) | 유지 (`True`) | **$64 / 64$ ($100\%$ 복원)** |
-| 오일러 $2$-진 초월수 ($\tau_{\text{Euler}}$) | **부재 ($P(\tau)\neq 0$)** | $57,746.52$ (가짜 근사) | 붕괴 (`False`) | **$33 / 64$ ($51.6\%$, 무작위)** |
-| 말러 $2$-진 초월수 ($\tau_{\text{Mahler}}$) | **부재 ($P(\tau)\neq 0$)** | $58,119.11$ (가짜 근사) | 붕괴 (`False`) | **$32 / 64$ ($50.0\%$, 무작위)** |
+| Algebraic irrational ($x^3+2x-5=0$) | Exists | $5.48$ (true polynomial recovered) | `True` | **$64 / 64$ ($100\%$ broken)** |
+| Euler 2-adic transcendental ($\tau_{\text{Euler}}$) | **None ($P(\tau)\neq 0$)** | $57,746.52$ (spurious) | `False` | **$33 / 64$ ($51.6\%$, random)** |
+| Mahler 2-adic transcendental ($\tau_{\text{Mahler}}$) | **None ($P(\tau)\neq 0$)** | $58,119.11$ (spurious) | `False` | **$32 / 64$ ($50.0\%$, random)** |
+
+Increasing the degree $d$ past the pigeonhole threshold ($3^{d+1} \gg 2^N$) floods LLL/PSLQ with exponentially many spurious nullspace vectors that vanish only $\bmod 2^N$. Moreover, the absence of finite-group periodicity ($g^r = 1$) removes the target structure exploited by Shor's quantum algorithm.
 
 ---
 
-## 2. AEON-256 & AeonSponge: 10라운드 무(無) S-Box 초월 대칭 코어
+## 2. AEON-256 & AeonSponge: S-Box-Free Transcendental Symmetric Core
 
-### 2.1 전단사 무손실 키 스케줄 및 10라운드 오일러–아폴로니우스 교차 합성
-* **무손실 전단사 사전 확산 (`bijective_diffuse`)**: 마스터 키($256\text{b}$)와 논스($256\text{b}$)의 모든 $512$비트가 단 $1$비트의 소실도 없이 내부 상태에 전단사로 주입된다(전수 $512$-bit 단일 비트 반전 감도 및 눈사태 검증 통과).
-* **라운드 함수 (`AEON_ROUNDS = 10`)**:
-  $$F_r(X) = c_{r,0} + c_{r,1} X + \sum_{n=2}^{257} c_{r,n} \cdot n! \cdot X^n \pmod{2^{256}} \quad (c_{r,1}, c_{r,n} \equiv 1 \pmod 2)$$
-  T-함수의 단방향 비트 전파를 차단하기 위해 매 라운드 사이 아델릭 상반 반전 $\mathcal{J}_{256}$(비트 순서 반전)을 교차 배치하여 $10$라운드를 수행한다.
-* **상수 시간 뉴턴 역전**: 복호화는 고정 $8$단계 동적 정밀도 뉴턴 점화식($s = 1 \dots 8$)을 데이터 의존 분기 없이 상수 시간에 수행한다.
+### 2.1 Euler–Eisenstein Transcendental Bijection Layer
+Each round nonlinear function $F_r : \mathbb{Z}_2 / 2^{256}\mathbb{Z}_2 \to \mathbb{Z}_2 / 2^{256}\mathbb{Z}_2$ is defined (with $c_{r,0} \in \mathbb{Z}_2$ and odd units $c_{r,1}, c_{r,n} \in \mathbb{Z}_2^\times$) as:
 
-### 2.2 용량 격리 스펀지 (`AeonSponge`)
-* **상태 구조 ($768$-bit)**: `rate`(`256`-bit)와 외부 입출력에서 완전히 격리된 `cap0, cap1`(`512`-bit 용량)으로 구성되어 $256$-bit 충돌 및 역상 저항성을 제공한다.
-* **패딩**: 표준 단사 멀티레이트 패딩(`10*1`: 시작 바이트 `0x01`, 마지막 바이트 `^= 0x80`)을 적용하여 가변 길이 도메인 충돌을 차단한다.
+$$F_r(X) = c_{r,0} + c_{r,1} X + \sum_{n=2}^{257} c_{r,n} \cdot n! \cdot X^n \pmod{2^{256}}$$
 
----
+1. **Non-Algebraicity (Eisenstein 1852)**: Since $|c_{r,n} n!|_\infty \ge n! \gg C^n$ (complex radius of convergence $0$), no finite polynomial relation $P(X, F_r(X)) = 0$ exists.
+2. **Global Bijectivity**: Because $2 \mid n!$ for all $n \ge 2$, $F_r(X) \equiv c_{r,0} + X \pmod 2$ and $F'_r(X) \equiv 1 \pmod 2$ everywhere, guaranteeing a collision-free bijection over all $2^{256}$ states.
+3. **Adaptive-Precision Newton Reversion (Newton 1676)**: Decryption executes 8 quadratic lifting steps ($s = 1, \dots, 8$). At step $s$, all terms with $v_2(n!) \ge 2^s$ vanish $\bmod 2^{2^s}$, allowing early truncation (`STAGE_LIMITS = [4, 6, 10, 18, 35, 68, 133, 258]`):
+   $$X_{s} \equiv X_{s-1} - \big(F_r(X_{s-1}) - Y\big) \cdot F'_r(X_{s-1})^{-1} \pmod{2^{2^s}}$$
 
-## 3. AEON-Lacunary Seal: 무해시 자가 검증 인증 암호 (AEAD)
+### 2.2 Adelic Mirror Involution ($\mathcal{J}_{256}$) & 10-Round Composition
+Because pure 2-adic power series are T-functions ($|F(x)-F(y)|_2 \le |x-y|_2$), carries propagate only from low bits to high bits. Interleaving the reciprocal bit-reversal involution $\mathcal{J}_{256}$ ($x^{255}W(1/x)\big|_{x=2}$) across **10 rounds** (with lossless bijective 512-bit key/nonce pre-diffusion) achieves full bidirectional avalanche (~50% SAC across all 256 bits).
 
-유한체 다항식 해시(GHASH) 없이 바빌로니아 기수 분해, 리우빌 공극 바다, 초월 테일러 미분 꼬리만으로 암호화와 무결성 봉인을 동시에 수행한다.
-
-* **블록별 스펀지 도메인 분리**: 순차 카운터 논스(`N`, `N+1`) 사용 시 블록 재사용 및 잘라붙이기(Splicing)를 원천 차단하기 위해 `(master_key, base_nonce, aad_digest, num_blocks, block_idx, is_final)` 전체를 `AeonSponge`로 도메인 분리 흡수하여 블록별 $(\text{round\_keys}, \tau_k, \Omega)$를 파생한다.
-* **상수 시간 3중 내부 층위 검증**:
-  1. `BigInt` 가변 시간 연산을 완전히 배제하고 분기 없는 $192$-bit 상수 시간 나눗셈(`ct_div_rem_u192_by_u64`) $9$회로 계수 $m_0 \dots m_8$을 추출하여 범위 및 카나리아 고정 추를 비트마스크로 누적 검사한다.
-  2. 리우빌 공극 바다 구간(`[124..135]`)의 부호 확장 일치 여부를 상수 시간 마스크로 확인한다.
-  3. 상위 $120$-bit 초월 도함수 꼬리 $2^{136}\Omega M'(\tau_k) + \dots$ 재합성 일치 여부를 전 블록 단락 평가(Short-circuit) 없이 일괄 검증한다.
+`AeonSponge` is a hermetic **768-bit sponge** (`256`-bit rate + `512`-bit isolated capacity) using 6-round Euler–Mirror permutations and injective `10*1` multi-rate padding (`0x06 ... 0x80`).
 
 ---
 
-## 4. FULCRUM-∞: 256-bit 풀 엔트로피 동적 정밀도 무결성 오라클
+## 3. AEON-Lacunary Seal: Hashless Self-Authenticating AEAD
 
-* **풀 엔트로피 초월수 생성**: 비밀 시드로부터 $255$-bit 짝수 초기점 $z_0 \in 2\mathbb{Z}_2$와 단계별 독립 $256$-bit 홀수 단위 계수 $c_k \in \mathbb{Z}_2^\times$를 파생하여 $\tau = 1 + \sum_{k=0}^{S} c_k z_0^{2^k} \pmod{2^P}$를 평가한다.
-* **스펀지 PRF 태그 바인딩**: 동일 `(challenge_nonce, start_bit, width_bits)` 재사용 시 XOR 상쇄로 $P_{M_1}(\tau) \oplus P_{M_2}(\tau)$가 노출되는 것을 막기 위해, 추출된 원시 비트 슬라이스 `raw_slice` 전체를 비밀 키·챌린지 논스·구간 메타데이터와 함께 `AeonSponge` PRF에 흡수하여 인증 태그 `prf_tag`를 출력한다.
+`LacunarySeal` combines confidentiality and per-block integrity using Liouville lacunary numbers without GHASH or Poly1305:
 
----
-
-## 5. AEON-OWF & AEON-ZK Sign: 2라운드 양방향 거울 OWF 및 219라운드 서명
-
-* **2라운드 합성 양방향 거울 초월 OWF (`OWF_ROUNDS = 2`)**:
-  단일 라운드 구조에서 하위 비트와 상위 비트를 양끝에서 동시에 좁혀 들어가는 리프팅 공격을 차단하기 위해 $H = F_1(SK)$, $PK = F_2(H)$의 **2라운드 비선형 합성**을 사용한다:
-  $$F_r(X) = P_{r,1}(X) + P_{r,2}\big(\mathcal{J}_{256}(X)\big) \pmod{2^{256}}$$
-  중간 비트(`bit 127, 128`) 1비트 반전 시에도 공개키 최하위 비트(`bit 0`)를 포함해 평균 $50\%$ 눈사태 확산이 일어난다.
-* **비밀 시드 격리 및 219라운드 강제 (`MIN_ZK_ROUNDS = 219`)**:
-  * 파티 시드 생성기는 공개 `salt`와 독립적으로 `self.secret`을 혼합한 `secret_tape_seed`에서 파생되며, 서명에는 열리는 두 파티의 개별 시드(`party_seed: [u8; 32]`)와 라운드 간 연결 보조값(`aux_link_r`)만 수록된다.
-  * `sign`과 `verify` 모두 최소 **$219$라운드**($(2/3)^{219} \approx 2^{-128.11} < 2^{-128}$)를 강제하며, 챌린지 $e_r \in \{0,1,2\}$는 모듈러스 편향 없는 기각 샘플링으로 추출한다.
+* **Per-Block Sponge-KDF**: Derives domain-separated `(blk_key, blk_nonce, tau_k, omega)` from `(master_key, base_nonce, aad_digest, block_index, num_blocks, is_final)`, preventing sequential counter-nonce splice attacks.
+* **Three Internal Geometric Strata**:
+  1. **Bits `[0..124)`**: Signed Archimedean polynomial $M(\tau_k)$ packing 112 bits of plaintext (eight 14-bit signed coefficients) + final-block canary $m_8 \in \{1, 3\}$, extracted via constant-time 192-bit division (`ct_div_rem_u192_by_u64`).
+  2. **Bits `[124..136)`**: Liouville Lacunary Sea (exact zero remainder after 9 divisions).
+  3. **Bits `[136..256)`**: 120-bit transcendental derivative tail $2^{136}\Omega M'(\tau_k) + \dots$ verified for exact reconstruction.
+* Verification accumulates a constant-time validity mask across all blocks with zero early exits.
 
 ---
 
-## 6. 공개키 암호화·키교환(PKE/KEM)의 수학적 경계 정리
+## 4. FULCRUM-∞: Adaptive-Precision Integrity Oracle
 
-비대칭 트랩도어 설계 및 적대적 레드팀 검증을 통해 확립된 **6대 구조적 경계 법칙**은 다음과 같다.
-
-1. **Pro-$2$ 필터레이션 장벽**: 1변수 $2$-진 급수 반복 및 $1 + 2\mathbb{Z}_2$ 군 지수화는 $2$-진 로그 $\log_2$에 의해 다항시간에 선형화된다.
-2. **차수 분리 및 동시 대각화 장벽**: 무잡음 기호 다항식 합성 $\mathbf{P}(\mathbf{x}) = \mathbf{T}(\mathbf{w}(\mathbf{x}))$에서 $2$차 동차부 $\mathbf{Q}$와 $4$차 동차부 $\mathbf{R}$이 분리 노출되면 $\mathbf{R}_i = \mathbf{Q}^T \Gamma^{(i)} \mathbf{Q}$ 선형 회귀와 $2$-진 뉴턴 역전으로 외피 $\mathbf{T}$가 벗겨진다.
-3. **비감김 가짜 단벡터 + 실수 뉴턴-랩슨 장벽**: 저차원($k \ll 512$) 다항식계가 $\bmod 2^N$ 감김 없이 유계 실수 상자 위에서 성립하면, 민코프스키 탈출 조건($\|\mathbf{Q}\|_2 > \lambda_1$)을 만족하더라도 LLL이 찾아낸 **가짜 단벡터(Spurious Short Vectors)** 결합 역시 $\bmod 2^N$을 감지 않아 $\mathbb{R}^k$ 위의 일반 실수 뉴턴-랩슨 반복으로 평문이 복원된다.
-4. **그린버그 헨젤 선행 탐색 법칙 (Greenberg 1966)**: 무잡음 $2$-진 다항식계의 야코비안 스미스 표준형 불변인자가 $\operatorname{diag}(2^{e_1}, \dots, 2^{e_n})$일 때, $\nu$비트 선행 탐색 헨젤 트리의 폭은 $2^{\sum e_i}$로 제한되므로 저차원 무잡음 특이핵만으로는 지수적 안전성을 얻을 수 없다.
-5. **과신장(Overstretched) NTRU 피로 한계 (Ducas–van Woerden 2021)**: 원분/국소환 몫 트랩도어에서 모듈러스 $Q$가 $Q_{\text{fatigue}} \approx 0.004 \cdot d^{2.484}\sigma^2$을 초과하면 조밀 부분격자 공격이 단일 벡터 uSVP보다 쉬워진다.
+`FulcrumOracle` evaluates a canonical data polynomial $P_M(x)$ at a secret 2-adic Mahler transcendental $\tau \bmod 2^{D+w}$ in $O(\log(D+w))$ squarings:
+* Uses full **255-bit entropy** for the even seed $z_0 \in 2\mathbb{Z}_2\setminus\{0\}$ and independent 256-bit odd coefficients $c_k$ per squaring step.
+* Binds `(secret_seed, challenge_nonce, start_bit, width_bits, raw_slice)` through a Sponge-PRF tag (`prf_tag`) so even repeated challenge nonces never expose raw XOR differences of $P_M(\tau)$.
 
 ---
 
-## 7. MF-KEM-640 (`MfKem256`): 이종 진법($\mathbb{Z}_2 \bowtie \mathbb{Z}_Q$) 공개키 KEM
+## 5. AEON-OWF & AEON-ZK Sign: 2-Round Dual-Mirror OWF & Ring MPC-in-the-Head Signature
 
-* **파라미터 상향 ($n = 640$)**: 유클리드 단벡터 공격(Kannan 임베딩 BKZ)에 대해 $>128$-bit 양자내성 안전성을 확보하도록 행렬 차원을 **$n = 640$**($\bar{m} = 8, \bar{k} = 16, Q = 2^{19}-1 = 524,287$)으로 상향하였다.
-* **결정론적 복호화 실패율 $0\%$ 보장**:
-  비밀·오차 성분을 $[-1, 1]$ 유계 분포로 조정하여 최악 오차 한계가
-  $$|\Delta|_{\max} \le 2 \cdot 640 \cdot (1 + 32) \cdot 1 + 1 + 8,191 = 50,432 \;<\; \left\lfloor\frac{Q}{8}\right\rfloor = 65,535$$
-  를 만족하므로 복호화 실패율이 수학적으로 **$0\%$**이다.
-* **규격 및 보안**: 공개키 **$8,992\text{ B}$**, 암호문 **$18,016\text{ B}$**, 상수 시간 FO IND-CCA2 재암호화 대조 및 암묵적 거부(`ct_select_bytes_32`) 적용.
+* **2-Round Dual-Mirror OWF (`PK = F_2(F_1(SK))`)**:
+  Each round evaluates $\Phi_1(2x+6) + \Phi_2(2\mathcal{J}_{256}(x)+10) + x + \mathcal{J}_{256}(x) + \gamma(2x+1)(2\mathcal{J}_{256}(x)+3) \pmod{2^{256}}$. Composing 2 rounds ensures every output bit (including low bits $\bmod 2^k$) depends on all 256 input bits, blocking both-ends simultaneous 2-adic lifting attacks.
+* **MPC-in-the-Head over $\mathbb{Z}/2^{256}\mathbb{Z}$**:
+  * Exploits the local-ring property of $\mathbb{Z}/2^{256}\mathbb{Z}$ (no nontrivial idempotents: $b(b-1) \equiv 0 \iff b \in \{0, 1\}$) and linearity of $\mathcal{J}_{256}$ on additive bit shares.
+  * Aligns bit-check masks so all 3 parties output $z_p = 0$ identically, and aligns the Round-1 cross-product mask via $\gamma_1^{-1}$ so `mid_p == x2_p` identically (zero extra commitment bytes, perfect ZK).
+  * Strictly enforces `MIN_ZK_ROUNDS = 219` ($(2/3)^{219} < 2^{-128.1}$ soundness), isolates secret tape seeds from the public `salt`, and uses rejection-sampled unbiased Fiat–Shamir challenges.
 
 ---
 
-## 8. EBAST v2 (`EbastKem`): 아이젠슈타인 2-진 국소환 비선형 오일러–바나흐 트랩도어 KEM
+## 6. Structural Boundaries for Public-Key Encryption / KEM
 
-기호 다항식 전개(차수 분리 노출)와 저차원 비감김 구조를 완전히 폐기하고, **소수체와 NTT가 존재하지 않는 순수 $2$-진 완전 분기 아이젠슈타인 국소환** 위에서 비선형 오일러 급수 결합·하위 비트 캐리 절삭·감쇠 바나흐 고정점 수축을 결합한 `EBAST v2` 규격이다.
+Theoretical boundaries identified during design:
+1. **Pro-2 Filtration Collapse**: Simple univariate iteration $\Phi^{\circ a}(\tau_0) \bmod 2^N$ leaks exponent $a$ bit-by-bit in $O(N)$ steps.
+2. **Carleman Linearization & Ritt Classification**: Truncated series conjugation $C = A^{-1}\circ B\circ A$ linearizes via $A\circ C = B\circ A$, and lossless commuting univariate polynomials reduce to discrete logs.
+3. **Jacobian Cancellation & Simultaneous Diagonalization**: Degree-separated multivariate symbolic maps with diagonal outer layers expose the outer mixing matrix via matrix-pencil simultaneous diagonalization.
+4. **Rolle–Schmidt–Ultrametric Barrier**: Wrapping noisy public values inside nonlinear folding functions causes error explosion.
 
-### 8.1 완전 분기 $2$-진 아이젠슈타인 국소환 $\mathcal{O}$와 프로베니우스–헨젤 역원
-기반 환을 차수 $d = 1024$, 모듈러스 $Q = 2^{16} = 65,536$인 다항식 몫환으로 정의한다:
-$$\mathcal{O} = (\mathbb{Z} / 2^{16}\mathbb{Z})[X] / (X^{1024} + 1)$$
+---
 
-1. **아이젠슈타인 기약성 ($1852$년 아이젠슈타인 판정법)**: $X = Y + 1$을 대입하면 $(Y+1)^{1024} + 1 = Y^{1024} + \sum_{j=1}^{1023} \binom{1024}{j} Y^j + 2$가 되어 모든 중간 계수가 $2$의 배수이고 상수항 $2$가 $4$로 나누어떨어지지 않으므로, $X^{1024}+1$은 $\mathbb{Q}_2$ 위에서 기약이며 $\mathcal{O}$는 유일 극대 아이디얼 $\mathfrak{m}_{\mathcal{O}} = (X - 1, 2)$를 갖는 **완전 분기 국소환(Local Ring)**이다.
-2. **단위 원소(Unit) 판정 및 무분기 상수 시간 역원**:
-   $$f(X) \in \mathcal{O}^\times \iff f(1) \equiv \sum_{j=0}^{1023} f_j \equiv 1 \pmod 2$$
-   유클리드 호제법(GCD) 없이 두 단계만으로 정확한 역원 $f^{-1} \in \mathcal{O}^\times$를 상수 시간에 계산한다:
-   * **$\mathbb{F}_2$ 프로베니우스 역원**: $\mathbb{F}_2[X]/(X^{1024}+1)$에서 $f^{1024} \equiv f(1) \equiv 1 \pmod 2$이므로 $f^{-1} \bmod 2 = f^{1023} = \prod_{k=0}^{9} f^{2^k}$를 $9$회의 선형 프로베니우스 제곱과 곱셈으로 계산한다.
-   * **$2$-진 헨젤–뉴턴 리프팅**: $u_{t+1} = u_t(2 - f \cdot u_t) \pmod{2^{16}}$을 고정 $4$회 반복하여 $\bmod 2 \to \bmod 4 \to \bmod 16 \to \bmod 256 \to \bmod 2^{16}$으로 정확히 끌어올린다.
+## 7. MF-KEM-640: Cross-Radix ($\mathbb{Z}_2 \bowtie \mathbb{Z}_{524287}$) KEM
 
-### 8.2 키 생성 및 비선형 오일러 결합 캡슐화
-* **비밀키 생성 (전 좌표 조밀 중심 이항 분포 + $\bmod 2$ 일회용 패드 차폐)**:
-  희소 지지집합 노출과 $g_1 \equiv 1 \pmod 2$ 역원 누출을 원천 차단하기 위해 모든 $1024$개 좌표에서 짝수·홀수 값을 동시에 취하는 조밀 중심 이항 분포($\text{CBD}_\eta$, $\mathbb{P}(\text{odd}) = 50\%$)를 상수 시간에 표집한다:
-  * $f \sim \text{CBD}_3$ (계수합 홀수 보정 $\implies f \in \mathcal{O}^\times$, $\sigma_f = 1.225$, $\|f\|_2 \approx 39.2$).
-  * $g_1^* \sim \text{CBD}_{16}$ (계수합 짝수 보정), **$2$배 스케일링 없이** $g_1 = K_0 + g_1^* \in \mathcal{O}^\times$ ($K_0 = 2^{11} + 1 = 2,049$). $g_1 \bmod 2$가 $(\mathbb{F}_2[X]/(X^{1024}+1))^\times$ 전체 $2^{1023}$개 단위 위에서 균등 분포(Haar uniform)를 이루므로 $H_1 \bmod 2 = (g_1 \bmod 2)(f \bmod 2)^{-1}$로부터 $f \bmod 2$에 대한 상호정보량이 $0$비트가 된다.
-  * $G_2, G_3 \sim \text{CBD}_{16}$ (각각 계수합 홀수 보정 $\implies G_2, G_3 \in \mathcal{O}^\times$, $\sigma_G = 2.828$, $\|G_2\|_2 = \|G_3\|_2 \approx 90.5$).
-* **공개키 (`6,176 B`)**: 공개 치환 시드 `perm_seed`(`32 B`) 및 세 단위 원소 몫
-  $$H_1 = g_1 \cdot f^{-1} \in \mathcal{O}^\times, \quad H_2 = G_2 \cdot f^{-1} \in \mathcal{O}^\times, \quad H_3 = G_3 \cdot f^{-1} \in \mathcal{O}^\times$$
-  세 원소와 그 비율($H_1^{-1}, H_2 H_1^{-1}, H_3 H_1^{-1}$) 모두 $\bmod 2$에서 해밍 가중치 $\approx 512$인 균등 단위 원소를 형성한다.
-* **비선형 오일러 급수 + 3비트 캐리 절삭 캡슐화 (`1,664 B`)**:
-  $256$-bit 시드와 스펀지 패딩으로 초입방체 벡터 $\mathbf{r} \in \{-1, +1\}^{1024}$ 및 중심 이항 잡음 $\mathbf{e} \in \{-1, 0, +1\}^{1024}$($\text{CBD}_1$)를 생성하고, 치환 결합 비선형 항 $q_2(\mathbf{r})_i = r_i r_{\pi_1(i)}$, $q_3(\mathbf{r})_i = r_i r_{\pi_1(i)} r_{\pi_2(i)}$에 오일러 계수($2! = 2, 3! = 6$)를 곱해 합산한 뒤 하위 $3$비트를 절삭한다:
+Operates at full security dimension $n = 640$, $q = 2^{19} - 1 = 524,287$, $\bar{m} = 8$, $\bar{k} = 16$, with centered bounded secrets in $[-2, 2]$, constant-time compression (`TRUNC_P = 5`, `TRUNC_C2 = 13`), deterministic **0% decryption failure rate**, and constant-time FO-CCA2 implicit rejection (`PK = 8,992 B`, `CT = 18,016 B`).
+
+---
+
+## 8. EBAST v2: 2-Adic Eisenstein Local-Ring Nonlinear Trapdoor KEM
+
+### 8.1 Totally Ramified 2-Adic Eisenstein Local Ring
+Operates over $\mathcal{O} = (\mathbb{Z}/2^{16}\mathbb{Z})[X]/(X^{1024}+1)$ with zero prime-field NTT and zero Euclidean GCD:
+* **$\mathbb{F}_2$ Frobenius Inversion**: In $\mathbb{F}_2[X]/(X^{1024}+1)$, $f^{1024} \equiv f(1) \equiv 1 \pmod 2$, so $f^{-1} \bmod 2 = f^{1023} = \prod_{k=0}^{9} f^{2^k}$ is computed in 9 constant-time Frobenius squarings.
+* **2-Adic Hensel–Newton Lifting**: 4 fixed iterations of $u_{t+1} = u_t(2 - f \cdot u_t) \pmod{2^{16}}$ lift $\bmod 2 \to 4 \to 16 \to 256 \to 2^{16}$.
+
+### 8.2 Dense CBD Key Generation & Nonlinear Euler-Coupled Encapsulation
+* **Secrets (Dense CBD + $\bmod 2$ One-Time Pad Masking)**:
+  * $f \sim \text{CBD}_3$ (odd coefficient sum $\implies f \in \mathcal{O}^\times$, $\sigma_f = 1.225$, $\|f\|_2 \approx 39.2$).
+  * $g_1^* \sim \text{CBD}_{16}$ (even sum), unscaled $g_1 = K_0 + g_1^* \in \mathcal{O}^\times$ ($K_0 = 2^{11}+1 = 2,049$). Since $g_1 \bmod 2$ is Haar-uniform over all $2^{1023}$ units of $(\mathbb{F}_2[X]/(X^{1024}+1))^\times$, $H_1 \bmod 2$ leaks 0 bits of $f \bmod 2$.
+  * $G_2, G_3 \sim \text{CBD}_{16}$ (odd sums $\implies G_2, G_3 \in \mathcal{O}^\times$, $\sigma_G = 2.828$, $\|G_2\|_2 = \|G_3\|_2 \approx 90.5$).
+* **Public Key (`6,176 B`)**: `perm_seed` (`32 B`) and $(H_1, H_2, H_3) = (g_1 f^{-1}, G_2 f^{-1}, G_3 f^{-1}) \in (\mathcal{O}^\times)^3$.
+* **Encapsulation (`1,664 B`)**: Expands a 256-bit seed into $\mathbf{r} \in \{-1, +1\}^{1024}$ and $\mathbf{e} \sim \text{CBD}_1$, evaluates $q_2(\mathbf{r})_i = r_i r_{\pi_1(i)}$, $q_3(\mathbf{r})_i = r_i r_{\pi_1(i)} r_{\pi_2(i)}$, and truncates the lowest 3 bits:
   $$Z = H_1 \cdot \mathbf{r} + 2!\, H_2 \cdot q_2(\mathbf{r}) + 3!\, H_3 \cdot q_3(\mathbf{r}) + \mathbf{e} \pmod{2^{16}}, \qquad C = \left\lfloor \frac{Z + 4}{8} \right\rfloor \bmod 2^{13}$$
 
-### 8.3 크라스노셀스키–만 감쇠 바나흐 고정점 복호화 및 안전성 증명
-수신자는 $W_{\text{raw}} = f \cdot (8C) \pmod{2^{16}}$을 부호 있는 중심 정수 `[-32768, 32767]`로 복원한다($1,000$회 실험 실측 최대 진폭 $\max|W_{\text{raw}}| = 4,924 \ll 32,768$, 감김 확률 $< 2^{-4500}$). 평균 보정 $W_c = W_{\text{raw}} - \lfloor(f \cdot \mathbf{1})/2\rfloor$ 후, 부동소수점 없이 고정소수점(`FP = 2^14`) 공간에서 $14$단계 **크라스노셀스키–만(Krasnoselskii–Mann) $1/2$-감쇠 바나흐 고정점 반복**을 수행한다:
+### 8.3 Krasnoselskii–Mann Damped Banach Contraction Decapsulation
+Unwraps $W_{\text{raw}} = f \cdot (8C) \pmod{2^{16}}$ into centered `i16`, de-biases $W_c = W_{\text{raw}} - \lfloor(f \cdot \mathbf{1})/2\rfloor$, and runs 14 pure-integer fixed-point (`FP = 2^14`) Krasnoselskii–Mann iterations:
 
 $$\mathbf{u}^{(t+1)} = \frac{1}{2}\mathbf{u}^{(t)} + \frac{1}{2}\Pi_{[-1, 1]^{1024}}\!\left(\frac{W_c - g_1^* \cdot \mathbf{u}^{(t)} - 2 G_2 \cdot q_2(\mathbf{u}^{(t)}) - 6 G_3 \cdot q_3(\mathbf{u}^{(t)})}{K_0}\right)$$
 
-* **고정점 무오류 보장**: 고정점에서의 잔여 절삭·잡음 표준편차는 $\sigma_{\text{res}} \approx 94.0$($21.8\,\sigma$ 여유)으로 준가우시안 꼬리 확률 기준 복호화 실패율은 $\text{DFR} < 2^{-338}$이다. 복원된 시드는 FO IND-CCA2 재캡슐화로 상수 시간 검증된다.
-* **구체적 공격 저항성 지표**:
-  * **$\bmod 2$ 역원 및 지지집합 공격 면역**: $H_1^{-1} \bmod 2$와 $f \bmod 2$의 일치율 **$50.00\%$**, 조건부 비영 확률 $P(f_i \neq 0 \mid \text{bit}=1) \approx P(f_i \neq 0 \mid \text{bit}=0) \approx 68.8\%$로 지지집합 누출 $0$비트 검증 완료.
-  * **키 복구 격자 안전성 (ADPS16 uSVP)**: 모든 부분격자 사영 전역 최적화 기준 최소 블록 크기 **`BKZ-655` ($191.3$-bit 고전 / $173.6$-bit 양자 Core-SVP)**.
-  * **과신장 NTRU 피로 면역**: $Q = 65,536 < Q_{\text{fatigue}} \approx 180,000$으로 조밀 부분격자 역전 구간 밖에서 안전하게 동작한다.
-  * **암호문 선형화 및 하위 비트 헨젤 면역**: 선형화 미지수($4,096$차원)가 민코프스키 제1최솟값 한계를 초과하며, $3$비트 절삭 + $\text{CBD}_1$ 잡음으로 저비트 헨젤 역산 적중률은 **$51.07\%$**로 무력화된다.
+* **Security Metrics**:
+  * **$\bmod 2$ Support-Leakage Resistance**: $H_1^{-1} \bmod 2$ vs. $f \bmod 2$ agreement is **50.00%** (0-bit leakage).
+  * **Key-Recovery Hardness (ADPS16 uSVP)**: **`BKZ-655`** ($191.3$-bit classical / $173.6$-bit quantum Core-SVP), strictly below the overstretched NTRU fatigue bound ($Q = 65,536 < Q_{\text{fatigue}} \approx 180,000$).
+  * **Decryption Failure Rate**: $\text{DFR} < 2^{-338}$, protected by constant-time FO IND-CCA2 re-encapsulation.
 
 ---
 
-## 9. 전체 초월 내성 암호 스위트 요약 매트릭스
+## 9. Full Suite Summary Matrix
 
-| 모듈 명칭 | 암호학적 역할 | 기반 수학 원리 | 규격 및 핵심 강점 |
+| Module | Role | Mathematical Foundation | Key Specs & Highlights |
 | :--- | :--- | :--- | :--- |
-| **`AEON-256`** | $256$-bit 블록·스트림 암호 / 스펀지 | $10$라운드 오일러 $n!$ 급수 + 상반 반전 $\mathcal{J}_{256}$ | 무 S-Box 상수 시간, $512$-bit 무손실 키·논스 확산, $768$-bit 용량 격리 스펀지 |
-| **`Lacunary Seal`** | 자가 검증 인증 암호 (AEAD) | 바빌로니아 기수 분해 + 리우빌 공극 바다 + 초월 미분 꼬리 | 무 GHASH, 블록별 스펀지 도메인 분리, $192$-bit 상수 시간 검증 |
-| **`FULCRUM-∞`** | 동적 정밀도 무결성 증명 | $256$-bit 말러 스케일 급수 + 스펀지 PRF 바인딩 | 심연 줌인(`2048b+`) 지연 검증, 논스 재사용 시에도 원시 차분 비노출 |
-| **`AEON-ZK Sign`** | 공개키 전자서명 | $2$라운드 양방향 거울 초월 OWF + $219$라운드 $\mathbb{Z}_2$ 영지식 분할 | $32\text{ B}$ 공개키, 비밀 테이프 시드 완전 격리, $>128$-bit 건전성 |
-| **`MF-KEM-640`** | 이종 진법 공개키 KEM | $\mathbb{Z}_2 \bowtie \mathbb{Z}_{524287}$ 교차 절단 ($n=640$) | `PK 8,992 B` / `CT 18,016 B`, 결정론적 $\text{DFR} = 0\%$, 상수 시간 CCA2 |
-| **`EBAST v2`** | $2$-진 국소환 비선형 공개키 KEM | 아이젠슈타인 국소환($X^{1024}+1$) + 조밀 CBD + 바나흐 수축 | `PK 6,176 B` / `CT 1,664 B`, $\bmod 2$ 완전 차폐, `BKZ-655` ($191.3\text{b}$ 고전) |
+| **`AEON-256`** | 256-bit block/stream cipher & sponge | 10-round Euler $n!$ series + $\mathcal{J}_{256}$ | S-Box-free constant-time, lossless 512-bit key/nonce diffusion, 768-bit hermetic sponge |
+| **`Lacunary Seal`** | Self-authenticating AEAD | Babylonian radix + Liouville sea + derivative tail | Hashless (no GHASH), per-block Sponge-KDF, constant-time 192-bit verification |
+| **`FULCRUM-∞`** | Adaptive-precision integrity oracle | 255-bit Mahler series + Sponge-PRF | Arbitrary-depth zoom-in (`2048b+`), nonce-reuse safe |
+| **`AEON-ZK Sign`** | Public-key digital signature | 2-round Dual-Mirror OWF + 219-round $\mathbb{Z}_2$ MPCitH | `32 B` public key, isolated secret tape seed, $>128$-bit soundness |
+| **`MF-KEM-640`** | Cross-radix public-key KEM | $\mathbb{Z}_2 \bowtie \mathbb{Z}_{524287}$ ($n=640$) | `PK 8,992 B` / `CT 18,016 B`, deterministic $\text{DFR} = 0\%$, constant-time CCA2 |
+| **`EBAST v2`** | 2-adic local-ring nonlinear KEM | Eisenstein local ring ($X^{1024}+1$) + dense CBD + Banach contraction | `PK 6,176 B` / `CT 1,664 B`, $\bmod 2$ masked, `BKZ-655` ($191.3\text{b}$ classical) |

@@ -1,70 +1,70 @@
 # `aeon-crypto`
 
 > [!WARNING]
-> **Research & Experimental Software**: 본 라이브러리는 $2$-진 정수환($\mathbb{Z}_2$) 초월 해석학과 아이젠슈타인 국소환 기반의 **실험적 암호학 연구 프로젝트**입니다. 제3자 공개 암호해독 감사나 표준화를 거치지 않았으므로 **프로덕션 환경이나 실제 민감 데이터 보호 용도로 사용하지 마세요.** 암호해독·공격 시도 및 피드백은 언제든 환영합니다 ([SECURITY.md](SECURITY.md)).
+> **Research & Experimental Software**: This library is an **experimental cryptography research project** built on 2-adic transcendental analysis ($\mathbb{Z}_2$) and 2-adic Eisenstein local rings. It has **not** undergone formal third-party cryptanalytic audit or standardization. **Do not use this library in production environments or to protect real-world sensitive data.** Cryptanalysis, break attempts, and feedback are warmly welcome ([SECURITY.md](SECURITY.md)).
 
-2-진 정수환($\mathbb{Z}_2$) 위의 초월 멱급수(오일러 팩토리얼 급수, 말러 스케일 급수)와 $2$-진 아이젠슈타인 국소환($(\mathbb{Z}/2^{16}\mathbb{Z})[X]/(X^{1024}+1)$)을 기반으로 밑바닥부터 설계·구현한 풀스택 실험적 암호 Rust 라이브러리입니다.
+`aeon-crypto` is a full-stack experimental cryptography library written from scratch in pure Rust, based on transcendental power series over the 2-adic integer ring $\mathbb{Z}_2$ (Euler's 1760 factorial series, Mahler's 1929 scale-jump series) and the totally ramified 2-adic Eisenstein local ring $(\mathbb{Z}/2^{16}\mathbb{Z})[X]/(X^{1024}+1)$.
 
-유한체($\mathbb{F}_{2^n}$), S-Box 룩업 테이블, 유한군 이산로그(RSA/ECC), 외부 표준 해시(SHA/GHASH)를 사용하지 않으며, 모든 핵심 연산이 **부동소수점(`f32`/`f64`) 0줄**로 결정론적·상수 시간으로 동작합니다.
+It uses **no** finite fields ($\mathbb{F}_{2^n}$), **no** S-Box lookup tables, **no** finite-group discrete logarithms (RSA/ECC), and **no** external standard hashes (SHA/GHASH). All core operations are deterministic, constant-time, and contain **zero floating-point (`f32`/`f64`) instructions**.
 
 ---
 
-## 주요 모듈
+## Modules Overview
 
-| 모듈 | 파일 | 핵심 원리 및 스펙 |
+| Module | Source | Mathematical Foundation & Specs |
 | :--- | :--- | :--- |
-| **2-진 산술 & 급수 엔진** | `src/padic/u256.rs`, `series.rs` | 상수 시간 $\bmod\ 2^{256}$ 산술, $\mathcal{J}_{256}$ 상반 반전, 258항 오일러 $n!$ 급수, 8단계 동적 정밀도 뉴턴 역전 |
-| **AEON-256 & AeonSponge** | `src/symmetric/aeon256.rs` | 10라운드 무(無) S-Box 블록/스트림 암호, 768비트(rate 256 + capacity 512) 정석 스펀지 XOF |
-| **AEON-Lacunary Seal** | `src/symmetric/lacunary.rs` | 리우빌 공극 초월수 3중 층위 자가 검증 AEAD (Sponge-KDF 블록 분리, 상수 시간 192비트 나눗셈) |
-| **FULCRUM-∞** | `src/integrity/fulcrum.rs` | 255비트 엔트로피 말러 초월수 지연 평가 + Sponge-PRF 동적 줌인 무결성 오라클 |
-| **AEON-ZK Sign** | `src/asymmetric/zk_sign.rs` | **2라운드** Dual-Mirror 초월 OWF (`PK = 32 B`) + 219라운드(128-bit soundness) $\mathbb{Z}/2^{256}\mathbb{Z}$ MPC-in-the-Head 전자서명 |
-| **MF-KEM-256** | `src/asymmetric/mf_kem.rs` | $n=640$, $q=2^{19}-1$ 이종 진법 KEM (DFR 0%, 상수 시간 FO-CCA2) |
-| **EBAST-KEM v2** | `src/asymmetric/ebast.rs` | $(\mathbb{Z}/2^{16}\mathbb{Z})[X]/(X^{1024}+1)$ 비선형 오일러 결합 + 순수 정수 바나흐 수축 KEM (`PK = 6,176 B`, `CT = 1,664 B`) |
+| **2-Adic Arithmetic & Series** | `src/padic/u256.rs`, `series.rs` | Constant-time $\bmod\ 2^{256}$ arithmetic, $\mathcal{J}_{256}$ adelic mirror involution, 258-term Euler $n!$ series, 8-stage adaptive-precision Newton reversion |
+| **AEON-256 & AeonSponge** | `src/symmetric/aeon256.rs` | 10-round S-Box-free block/stream cipher; hermetic 768-bit sponge XOF (256-bit rate + 512-bit capacity, `10*1` padding) |
+| **AEON-Lacunary Seal** | `src/symmetric/lacunary.rs` | 3-stratum self-authenticating AEAD via Liouville lacunary numbers (Sponge-KDF per-block isolation, constant-time 192-bit division) |
+| **FULCRUM-∞** | `src/integrity/fulcrum.rs` | Full 255-bit entropy lazy Mahler transcendental evaluation + Sponge-PRF dynamic zoom-in integrity oracle |
+| **AEON-ZK Sign** | `src/asymmetric/zk_sign.rs` | **2-round** Dual-Mirror transcendental OWF (`PK = 32 B`) + 219-round (>128-bit soundness) MPC-in-the-Head signature over $\mathbb{Z}/2^{256}\mathbb{Z}$ |
+| **MF-KEM-640** | `src/asymmetric/mf_kem.rs` | Cross-radix ($\mathbb{Z}_2 \bowtie \mathbb{Z}_{524287}$) KEM ($n=640$, deterministic DFR = 0%, constant-time FO-CCA2) |
+| **EBAST-KEM v2** | `src/asymmetric/ebast.rs` | Nonlinear Euler-coupled KEM over $(\mathbb{Z}/2^{16}\mathbb{Z})[X]/(X^{1024}+1)$ with dense CBD secrets & pure-integer Banach contraction (`PK = 6,176 B`, `CT = 1,664 B`) |
 
 ---
 
-## 디렉토리 구조
+## Directory Structure
 
 ```text
 aeon-crypto/
 ├── docs/
-│   └── SPECIFICATION.md          # 전체 수학·이론 규격서
+│   └── SPECIFICATION.md          # Full mathematical & theoretical specification
 ├── src/
-│   ├── lib.rs                    # 공개 API 익스포트
-│   ├── error.rs                  # 통합 오류 타입 (CryptoError)
-│   ├── rng.rs                    # OS 엔트로피 래퍼 및 초월 스펀지 CSPRNG
-│   ├── padic/                    # U256 상수 시간 산술, 오일러/말러 2-진 급수
+│   ├── lib.rs                    # Public API exports
+│   ├── error.rs                  # Unified error type (CryptoError)
+│   ├── rng.rs                    # OS entropy wrapper & transcendental sponge CSPRNG
+│   ├── padic/                    # Constant-time U256 arithmetic, Euler/Mahler 2-adic series
 │   ├── symmetric/                # AEON-256, AeonSponge, AEON-Lacunary Seal
-│   ├── integrity/                # FULCRUM-∞ 동적 줌인 오라클
-│   └── asymmetric/               # AEON-ZK Sign, MF-KEM-256, EBAST-KEM v2
+│   ├── integrity/                # FULCRUM-∞ dynamic zoom-in integrity oracle
+│   └── asymmetric/               # AEON-ZK Sign, MF-KEM-640, EBAST-KEM v2
 ├── tests/
-│   ├── suite_verification.rs     # 6대 모듈 수학적 항등식, 눈사태(SAC), 무결성 검증
-│   ├── audit_regression.rs       # 보안 감사 회귀 테스트 (8종)
-│   └── e2e_protocol.rs           # 종단간 하이브리드 프로토콜 시나리오 테스트
+│   ├── suite_verification.rs     # Algebraic identities, avalanche (SAC), and integrity tests
+│   ├── audit_regression.rs       # Security audit regression test suite (8 tests)
+│   └── e2e_protocol.rs           # End-to-end hybrid protocol test
 └── examples/
-    └── full_suite_demo.rs        # 전 모듈 실행 데모 및 실측 성능 벤치마크
+    └── full_suite_demo.rs        # Full-stack demo and benchmark
 ```
 
 ---
 
-## 빌드 및 검증 실행
+## Build & Verification
 
 ```bash
-# 전체 통합 및 보안 회귀 테스트 실행 (릴리스 최적화 권장)
+# Run all integration and security regression tests (release mode recommended)
 cargo test --release
 
-# 6종 풀스택 벤치마크 데모 실행
+# Run the 6-module full-stack benchmark demo
 cargo run --release --example full_suite_demo
 ```
 
 ---
 
-## 관련 선행연구 (Related Work)
+## Related Work
 
-본 프로젝트는 다음 선행연구 계보 위에서 독자적 조합을 탐구합니다.
-- **2-진 암호학 & T-함수**: A. Klimov & A. Shamir (*T-functions*, 2002–2005), V. Anashin (*p-adic Dynamical Systems & Ergodic Cryptography*), A. Klapper & M. Goresky (*2-adic Complexity / FCSR*, 1997)
-- **$\mathbb{Z}_{2^k}$ 환 위 MPC-in-the-Head 서명**: I. Giacomelli et al. (*ZKBoo*, 2016), R. Cramer et al. (*SPD$\mathbb{Z}_{2^k}$*, 2018), L. Braun et al. (*ZK-for-$\mathbb{Z}_{2^k}$*)
+This project explores a novel combination building upon the following lines of research:
+- **2-Adic Cryptography & T-Functions**: A. Klimov & A. Shamir (*T-functions*, 2002–2005), V. Anashin (*p-adic Dynamical Systems & Ergodic Cryptography*), A. Klapper & M. Goresky (*2-adic Complexity / FCSR*, 1997)
+- **MPC-in-the-Head over $\mathbb{Z}_{2^k}$**: I. Giacomelli et al. (*ZKBoo*, 2016), R. Cramer et al. (*SPD$\mathbb{Z}_{2^k}$*, 2018), L. Braun et al. (*ZK-for-$\mathbb{Z}_{2^k}$*)
 
-## 라이선스
+## License
 
 [MIT License](LICENSE)
