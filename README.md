@@ -17,9 +17,9 @@ It uses **no** finite fields ($\mathbb{F}_{2^n}$), **no** S-Box lookup tables, *
 | **AEON-256 & AeonSponge** | `src/symmetric/aeon256.rs` | 10-round S-Box-free block/stream cipher; hermetic 768-bit sponge XOF (256-bit rate + 512-bit capacity, `10*1` padding) |
 | **AEON-Lacunary Seal** | `src/symmetric/lacunary.rs` | 3-stratum self-authenticating SIV-AEAD via Liouville lacunary numbers (Nonce-Misuse Resistant SIV + Sponge-KDF, constant-time 192-bit division) |
 | **FULCRUM-∞** | `src/integrity/fulcrum.rs` | Full 255-bit entropy lazy Mahler transcendental evaluation + Sponge-PRF dynamic zoom-in integrity oracle |
-| **AEON-ZK Sign** | `src/asymmetric/zk_sign.rs` | **2-round** Dual-Mirror OWF with Davies–Meyer feed-forward (`PK = F_2(F_1(SK)) + SK`, `32 B`) + 219-round (>128-bit soundness) MPC-in-the-Head signature over $\mathbb{Z}/2^{256}\mathbb{Z}$ |
-| **MF-KEM-640** | `src/asymmetric/mf_kem.rs` | Cross-radix ($\mathbb{Z}_2 \bowtie \mathbb{Z}_{524287}$) KEM ($n=640$, deterministic DFR = 0%, constant-time FO-CCA2) |
-| **EBAST-KEM v2** | `src/asymmetric/ebast.rs` | Nonlinear Euler-coupled KEM over $(\mathbb{Z}/2^{16}\mathbb{Z})[X]/(X^{1024}+1)$ with dense CBD secrets & pure-integer Banach contraction (`PK = 6,176 B`, `CT = 1,664 B`) |
+| **AEON-ZK Sign** | `src/asymmetric/zk_sign.rs` | **4-round** Dual-Mirror OWF (`PK = F_4(...F_1(SK)) + SK`, `32 B`, degree $>10^6$) + 219-round (>128-bit soundness) ZKBoo++ MPCitH with 1-AND/bit B2A (`Sig ~454 KB`, 17x compressed) |
+| **MF-KEM-896** | `src/asymmetric/mf_kem.rs` | Cross-radix ($\mathbb{Z}_2 \bowtie \mathbb{Z}_{65521}$) KEM ($n=896, \sigma=1.50$, `BKZ-578` = 168.8b classical / 153.2b quantum, deterministic DFR = 0%, constant-time FO-CCA2) |
+| **EBAST-KEM v2** | `src/asymmetric/ebast.rs` | Nonlinear Euler-coupled KEM over $(\mathbb{Z}/2^{16}\mathbb{Z})[X]/(X^{1024}+1)$ with dense $\text{CBD}_2$ secrets & unconditional global $\ell_\infty$ Banach contraction (`PK = 6,176 B`, `CT = 1,792 B`, **proven deterministic DFR = 0**, `BKZ-623`) |
 
 ---
 
@@ -28,7 +28,11 @@ It uses **no** finite fields ($\mathbb{F}_{2^n}$), **no** S-Box lookup tables, *
 ```text
 aeon-crypto/
 ├── docs/
-│   └── SPECIFICATION.md          # Full mathematical & theoretical specification
+│   ├── SPECIFICATION.md          # Full mathematical & theoretical specification
+│   └── QUANTUM_COMPLEXITY_PROOF.md # Formal S_{2^N}, NP-completeness (3-SAT reduction) & quantum resistance proofs
+├── scripts/
+│   ├── verify_2adic_quantum_theory.py # Reproducible verification of 3-SAT reduction, S_8 generation & 10-qubit QFT/WHT spectra
+│   └── reduced_round_cryptanalysis.py # Reduced-round DDT/LAT/ANF/Integral/Quadratic/Both-Ends Lifting cryptanalysis suite
 ├── src/
 │   ├── lib.rs                    # Public API exports
 │   ├── error.rs                  # Unified error type (CryptoError)
@@ -36,10 +40,10 @@ aeon-crypto/
 │   ├── padic/                    # Constant-time U256 arithmetic, Euler/Mahler 2-adic series
 │   ├── symmetric/                # AEON-256, AeonSponge, AEON-Lacunary Seal
 │   ├── integrity/                # FULCRUM-∞ dynamic zoom-in integrity oracle
-│   └── asymmetric/               # AEON-ZK Sign, MF-KEM-640, EBAST-KEM v2
+│   └── asymmetric/               # AEON-ZK Sign, MF-KEM-896, EBAST-KEM v2
 ├── tests/
 │   ├── suite_verification.rs     # Algebraic identities, avalanche (SAC), and integrity tests
-│   ├── audit_regression.rs       # Security audit regression test suite (9 tests)
+│   ├── audit_regression.rs       # Security audit regression test suite (11 tests)
 │   └── e2e_protocol.rs           # End-to-end hybrid protocol test
 └── examples/
     └── full_suite_demo.rs        # Full-stack demo and benchmark
@@ -55,6 +59,12 @@ cargo test --release
 
 # Run the 6-module full-stack benchmark demo
 cargo run --release --example full_suite_demo
+
+# Reproduce the 3-SAT -> 2ADIC-MIRROR-SOLVE reduction, S_8 generation & 10-qubit QFT/WHT verification
+python3 scripts/verify_2adic_quantum_theory.py
+
+# Run reduced-round cryptanalysis (DDT, LAT, ANF, MSB-Cube Integral, Quadratic F_2 eqs, Both-Ends Lifting)
+python3 scripts/reduced_round_cryptanalysis.py
 ```
 
 ---

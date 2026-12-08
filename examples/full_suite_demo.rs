@@ -72,8 +72,10 @@ fn main() {
         .expect("valid signature");
     let ver_ms = t6.elapsed().as_secs_f64() * 1e3;
     println!(
-        "[4] AEON-ZK Sign (219 rounds) | Sign: {:6.2} ms     | Verify: {:5.2} ms   | PK: 32 B",
-        sign_ms, ver_ms
+        "[4] AEON-ZK Sign (4R / 219r)  | Sign: {:6.2} ms     | Verify: {:5.2} ms   | PK: 32 B, Sig: {:.1} KB",
+        sign_ms,
+        ver_ms,
+        (sig.byte_len() as f64) / 1024.0
     );
 
     // 5. MF-KEM-256 (Compact Cross-Radix KEM)

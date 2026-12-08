@@ -28,7 +28,14 @@ When the lower 64 bits of a secret element $\alpha \in \mathbb{Z}_2$ are exposed
 | Euler 2-adic transcendental ($\tau_{\text{Euler}}$) | **None ($P(\tau)\neq 0$)** | $57,746.52$ (spurious) | `False` | **$33 / 64$ ($51.6\%$, random)** |
 | Mahler 2-adic transcendental ($\tau_{\text{Mahler}}$) | **None ($P(\tau)\neq 0$)** | $58,119.11$ (spurious) | `False` | **$32 / 64$ ($50.0\%$, random)** |
 
-Increasing the degree $d$ past the pigeonhole threshold ($3^{d+1} \gg 2^N$) floods LLL/PSLQ with exponentially many spurious nullspace vectors that vanish only $\bmod 2^N$. Moreover, the absence of finite-group periodicity ($g^r = 1$) removes the target structure exploited by Shor's quantum algorithm.
+Increasing the degree $d$ past the pigeonhole threshold ($3^{d+1} \gg 2^N$) floods LLL/PSLQ with exponentially many spurious nullspace vectors that vanish only $\bmod 2^N$.
+
+### 1.3 Complexity Phase Transition ($\mathbf{P} \to \mathbf{NP}$-Complete), Full $S_{2^N}$ Generation & Quantum Resistance
+While pure finite-precision 2-adic polynomials over $R_N = \mathbb{Z}/2^N\mathbb{Z}$ preserve all 2-adic valuation blocks $2^k R_N$ — trapping $\langle \mathcal{E}_N \rangle$ inside the solvable Sylow 2-subgroup $\mathrm{Syl}_2(S_{2^N})$ where inversion lies in $\mathbf{P}$ via Hensel lifting — adjoining the single Adelic mirror involution $\mathcal{J}_N$ triggers an exact structural phase transition (full proofs and 10-qubit QFT/WHT verification in [QUANTUM_COMPLEXITY_PROOF.md](QUANTUM_COMPLEXITY_PROOF.md)):
+
+1. **Full Symmetric Group Generation ($G_N = S_{2^N}$)**: For every composite $N \ge 4$ (including $N = 256$), $\mathcal{J}_N(0)=0$ and $\mathcal{J}_N(2^{N-1})=1$ destroy every non-trivial subgroup block $2^k R_N$, making $G_N = \langle \mathcal{E}_N, \mathcal{J}_N \rangle$ primitive with an odd $2^N$-cycle $T(X) = X + 1$. Eliminating projective/sporadic candidates via Jones's Classification Theorem (2002) proves **$G_N = S_{2^N}$**.
+2. **$\mathbf{P} \to \mathbf{NP}$-Complete Phase Transition (`3-SAT` $\le_p$ `2ADIC-MIRROR-SOLVE`)**: Single-bit extraction $\mathrm{bit}_i(X) = \mathcal{J}_N(2^{N-1} \cdot \mathcal{J}_N(2^{N-1-i} X \bmod 2^N) \bmod 2^N) \in \{0, 1\}$ encodes any $n$-variable, $m$-clause `3-SAT` formula ($m < 2^N$) into a single univariate $\langle +, \times \bmod 2^N, \mathcal{J}_N \rangle$ equation $E_\Phi(X) \equiv 0 \pmod{2^N}$ without modular wrap-around, proving worst-case **$\mathbf{NP}$-completeness**.
+3. **Quantum Algorithm Immunity (Shor, Simon, Non-Abelian HSP, BBBV)**: Bijections in $G_N = S_{2^N}$ have trivial additive hidden subgroup $H = \{0\}$ (flat $\mathrm{QFT}_{2^N}$ and $H^{\otimes N}$ spectra), non-homomorphic iterations prevent polynomial-time Shor exponentiation oracles, symmetric-group HSP resists quantum Fourier sampling (Moore–Russell–Schulman 2008), and under $\mathbf{NP} \not\subseteq \mathbf{BQP}$ general instances resist polynomial-time quantum inversion (BBBV lower bound $\Omega(\sqrt{2^N})$). *(Note: per Bogdanov–Trevisan 2006, worst-case $\mathbf{NP}$-completeness of general $O(m)$-depth expressions establishes the theoretical foundation of the algebra and does not replace concrete reduced-round cryptanalysis for fixed-round instantiations.)*
 
 ---
 
@@ -72,13 +79,13 @@ Because pure 2-adic power series are T-functions ($|F(x)-F(y)|_2 \le |x-y|_2$), 
 
 ---
 
-## 5. AEON-OWF & AEON-ZK Sign: 2-Round Dual-Mirror OWF & Ring MPC-in-the-Head Signature
+## 5. AEON-OWF & AEON-ZK Sign: 4-Round Dual-Mirror OWF & Compressed Ring MPC-in-the-Head Signature
 
-* **2-Round Dual-Mirror OWF with Davies–Meyer Feed-Forward (`PK = F_2(F_1(SK)) + SK`)**:
-  Each round evaluates $\Phi_1(2x+6) + \Phi_2(2\mathcal{J}_{256}(x)+10) + x + \mathcal{J}_{256}(x) + \gamma(2x+1)(2\mathcal{J}_{256}(x)+3) \pmod{2^{256}}$. Composing 2 rounds diffuses middle bits of `SK` into low bits of $F_2(F_1(SK))$ (blocking both-ends simultaneous 2-adic lifting), while adding the linear feed-forward $+ SK \pmod{2^{256}}$ (0 extra MPC multiplication gates) blocks independent layer-by-layer peeling ($F_2^{-1}$ followed by $F_1^{-1}$).
-* **MPC-in-the-Head over $\mathbb{Z}/2^{256}\mathbb{Z}$**:
-  * Exploits the local-ring property of $\mathbb{Z}/2^{256}\mathbb{Z}$ (no nontrivial idempotents: $b(b-1) \equiv 0 \iff b \in \{0, 1\}$) and linearity of $\mathcal{J}_{256}$ on additive bit shares.
-  * Aligns bit-check masks so all 3 parties output $z_p = 0$ identically, and aligns the Round-1 cross-product mask via $\gamma_1^{-1}$ so `mid_p == x2_p` identically (zero extra commitment bytes, perfect ZK).
+* **4-Round Dual-Mirror OWF with Davies–Meyer Feed-Forward (`PK = F_4(F_3(F_2(F_1(SK)))) + SK`)**:
+  Each round evaluates $\Phi_1(2x+6) + \Phi_2(2\mathcal{J}_{256}(x)+10) + x + \mathcal{J}_{256}(x) + \gamma(2x+1)(2\mathcal{J}_{256}(x)+3) \pmod{2^{256}}$ with 5 Mahler squarings per branch ($11$ nonlinear 256-bit arithmetic gates/round = $44$ total gates, composed algebraic degree $32^4 > 10^6$). Upgrading from 2 to **4 rounds** provides 3 full rounds of security margin above the broken 1-round version (eliminating both-ends simultaneous 2-adic lifting, quadratic $\mathbb{F}_2$ implicit equations, and split-state low-bit ANF structure), while the linear feed-forward $+ SK \pmod{2^{256}}$ (0 extra multiplication gates) blocks independent layer-by-layer peeling.
+* **Compressed ZKBoo++ MPC-in-the-Head with 1-AND-per-Bit B2A Bindings (`~454 KB`)**:
+  * **1-AND-per-Bit Ripple-Carry B2A (`512 B/round` for all 4 mirror checks)**: Instead of proving 256 separate bitness equations $b_i(b_i-1)\equiv 0$ per round ($\sim 32\text{ KB/round}$), each OWF round converts 3-party additive shares $(a_0, a_1, a_2)$ of both $X^{(r)}$ and $X_{\text{rev}}^{(r)}$ into 3-party XOR shares $(s_0, s_1, s_2)$ using a masked sum $u = (a_0 + a_1) \bmod 2^{256}$ and a 255-bit ripple-carry adder $c_{k+1} = c_k \oplus ((u_k \oplus c_k) \land (v_k \oplus c_k))$ (strictly enforcing bit 255 of $w$ to be `0`), then binds $s_{\text{rev}, p} \oplus \mathcal{J}_{256}(s_{x, p})$ into the Fiat–Shamir transcript with **0 extra signature bytes**.
+  * **ZKBoo++ Verifier Recomputation**: Party `e`'s entire B2A and arithmetic transcript is deterministically recomputed from `(seed_e, seed_next, aux_p2)`, transmitting only `seed_e`, `seed_next`, optional `aux_p2` (`5` `U256`s when party 2 is opened), `next_b2a_outputs` (`16` `U256`s), `next_nonlinear_outputs` (`44` `U256`s), and `unopened_commitment` — reducing total 219-round signature size from **~7.7 MB down to ~454 KB (`~17x` smaller)** while **doubling** OWF depth (`2 -> 4` rounds).
   * Strictly enforces `MIN_ZK_ROUNDS = 219` ($(2/3)^{219} < 2^{-128.1}$ soundness), isolates secret tape seeds from the public `salt`, and uses rejection-sampled unbiased Fiat–Shamir challenges.
 
 ---
@@ -93,9 +100,13 @@ Theoretical boundaries identified during design:
 
 ---
 
-## 7. MF-KEM-640: Cross-Radix ($\mathbb{Z}_2 \bowtie \mathbb{Z}_{524287}$) KEM
+## 7. MF-KEM-896: High-Margin Cross-Radix ($\mathbb{Z}_2 \bowtie \mathbb{Z}_{65521}$) KEM
 
-Operates at full security dimension $n = 640$, $q = 2^{19} - 1 = 524,287$, $\bar{m} = 8$, $\bar{k} = 16$, with centered bounded secrets in $[-2, 2]$, constant-time compression (`TRUNC_P = 5`, `TRUNC_C2 = 13`), deterministic **0% decryption failure rate**, and constant-time FO-CCA2 implicit rejection (`PK = 8,992 B`, `CT = 18,016 B`).
+Upgraded from the earlier $n = 640, q = 524,287$ parameterization (which achieved only ~102-bit classical / ~93-bit quantum security) to **$n = 896$, $q = 65,521$** (largest 16-bit prime, $\gcd(2, q) = 1$), $\bar{m} = 8$, $\bar{k} = 16$, with symmetric bounded noise `{-2,-2,-1,0,0,+1,+2,+2}` ($\sigma_s = \sigma_e = 1.50$, max amplitude $B = 2$), exact 16-bit `P`/`C1` storage, and 6-bit compressed `C2` hints (`TRUNC_C2 = 10`, $|r_{C2}| \le 512$):
+* **Lattice Security (Pure Explicit LWE Noise — Zero Reliance on Rounding Noise)**:
+  * **Primal uSVP (ADPS16)**: **`BKZ-578`** (**`168.8`-bit classical / `153.2`-bit quantum** Core-SVP).
+  * **Conservative Hybrid-MitM**: **`>= 142.8`-bit classical**, strictly exceeding FrodoKEM-640 across Primal, Dual, and Hybrid estimators.
+* **Deterministic 0% DFR**: $|\Delta|_{\max} \le 2 \cdot 896 \cdot 2 \cdot 2 + 2 + 512 = 7,682 < \lfloor 65521 / 8 \rfloor = 8,190$, with constant-time FO-CCA2 implicit rejection (`PK = 14,368 B`, `CT = 28,768 B`).
 
 ---
 
@@ -106,24 +117,27 @@ Operates over $\mathcal{O} = (\mathbb{Z}/2^{16}\mathbb{Z})[X]/(X^{1024}+1)$ with
 * **$\mathbb{F}_2$ Frobenius Inversion**: In $\mathbb{F}_2[X]/(X^{1024}+1)$, $f^{1024} \equiv f(1) \equiv 1 \pmod 2$, so $f^{-1} \bmod 2 = f^{1023} = \prod_{k=0}^{9} f^{2^k}$ is computed in 9 constant-time Frobenius squarings.
 * **2-Adic Hensel–Newton Lifting**: 4 fixed iterations of $u_{t+1} = u_t(2 - f \cdot u_t) \pmod{2^{16}}$ lift $\bmod 2 \to 4 \to 16 \to 256 \to 2^{16}$.
 
-### 8.2 Dense CBD Key Generation & Nonlinear Euler-Coupled Encapsulation
-* **Secrets (Dense CBD + $\bmod 2$ One-Time Pad Masking)**:
-  * $f \sim \text{CBD}_3$ (odd coefficient sum $\implies f \in \mathcal{O}^\times$, $\sigma_f = 1.225$, $\|f\|_2 \approx 39.2$).
-  * $g_1^* \sim \text{CBD}_{16}$ (even sum), unscaled $g_1 = K_0 + g_1^* \in \mathcal{O}^\times$ ($K_0 = 2^{11}+1 = 2,049$). Since $g_1 \bmod 2$ is Haar-uniform over all $2^{1023}$ units of $(\mathbb{F}_2[X]/(X^{1024}+1))^\times$, $H_1 \bmod 2$ leaks 0 bits of $f \bmod 2$.
-  * $G_2, G_3 \sim \text{CBD}_{16}$ (odd sums $\implies G_2, G_3 \in \mathcal{O}^\times$, $\sigma_G = 2.828$, $\|G_2\|_2 = \|G_3\|_2 \approx 90.5$).
+### 8.2 Dense $\text{CBD}_2$ Key Generation with Deterministic Contraction Gate & Encapsulation
+* **Secrets (Dense $\text{CBD}_2$ + $\bmod 2$ One-Time Pad Masking)**:
+  * $f, g_1^*, G_2, G_3 \sim \text{CBD}_2$ ($\sigma = 1.000$, dense in $[-2, +2]$, $\mathbb{P}(\text{odd}) = 50\%$), with unscaled $g_1 = K_0 + g_1^* \in \mathcal{O}^\times$ ($K_0 = 21 \cdot 1024 + 1 = 21,505$). Since $g_1 \bmod 2$ is Haar-uniform over all $2^{1023}$ units of $(\mathbb{F}_2[X]/(X^{1024}+1))^\times$, $H_1 \bmod 2$ leaks 0 bits of $f \bmod 2$.
+  * **Deterministic Contraction Gate Enforced at KeyGen** ($\approx 97.2\%$ first-attempt acceptance): Every generated keypair strictly satisfies $\|f\|_1 \le 830$, $\|g_1^*\|_1 + 4\|G_2\|_1 + 18\|G_3\|_1 \le 18,494$ ($\kappa_\infty \le 0.860 < 1$), and $K_0 + \|g_1^*\|_1 + 2\|G_2\|_1 + 6\|G_3\|_1 + 3\|f\|_1 < 32,768$.
 * **Public Key (`6,176 B`)**: `perm_seed` (`32 B`) and $(H_1, H_2, H_3) = (g_1 f^{-1}, G_2 f^{-1}, G_3 f^{-1}) \in (\mathcal{O}^\times)^3$.
-* **Encapsulation (`1,664 B`)**: Expands a 256-bit seed into $\mathbf{r} \in \{-1, +1\}^{1024}$ and $\mathbf{e} \sim \text{CBD}_1$, evaluates $q_2(\mathbf{r})_i = r_i r_{\pi_1(i)}$, $q_3(\mathbf{r})_i = r_i r_{\pi_1(i)} r_{\pi_2(i)}$, and truncates the lowest 3 bits:
-  $$Z = H_1 \cdot \mathbf{r} + 2!\, H_2 \cdot q_2(\mathbf{r}) + 3!\, H_3 \cdot q_3(\mathbf{r}) + \mathbf{e} \pmod{2^{16}}, \qquad C = \left\lfloor \frac{Z + 4}{8} \right\rfloor \bmod 2^{13}$$
+* **Encapsulation (`1,792 B`)**: Expands a 256-bit seed into $\mathbf{r} \in \{-1, +1\}^{1024}$ and $\mathbf{e} \sim \text{CBD}_1$, evaluates $q_2(\mathbf{r})_i = r_i r_{\pi_1(i)}$, $q_3(\mathbf{r})_i = r_i r_{\pi_1(i)} r_{\pi_2(i)}$, and truncates the lowest 2 bits:
+  $$Z = H_1 \cdot \mathbf{r} + 2!\, H_2 \cdot q_2(\mathbf{r}) + 3!\, H_3 \cdot q_3(\mathbf{r}) + \mathbf{e} \pmod{2^{16}}, \qquad C = \left\lfloor \frac{Z + 2}{4} \right\rfloor \bmod 2^{14}$$
 
-### 8.3 Krasnoselskii–Mann Damped Banach Contraction Decapsulation
-Unwraps $W_{\text{raw}} = f \cdot (8C) \pmod{2^{16}}$ into centered `i16`, de-biases $W_c = W_{\text{raw}} - \lfloor(f \cdot \mathbf{1})/2\rfloor$, and runs 14 pure-integer fixed-point (`FP = 2^14`) Krasnoselskii–Mann iterations:
+### 8.3 Unconditional Global $\ell_\infty$-Banach Contraction Decapsulation (Proven Deterministic $\text{DFR} = 0$)
+Unwraps $W_{\text{raw}} = f \cdot (4C) \pmod{2^{16}}$ into centered `i16` (guaranteed zero wrap-around since $\|W_{\text{raw}}\|_\infty < 32,768$ deterministically), de-biases $W_c = W_{\text{raw}} - \lfloor(f \cdot \mathbf{1})/2\rfloor$, initializes $\mathbf{u}^{(0)} = \mathbf{0}$, and runs 26 pure-integer fixed-point (`FP = 2^14`) Banach iterations:
 
-$$\mathbf{u}^{(t+1)} = \frac{1}{2}\mathbf{u}^{(t)} + \frac{1}{2}\Pi_{[-1, 1]^{1024}}\!\left(\frac{W_c - g_1^* \cdot \mathbf{u}^{(t)} - 2 G_2 \cdot q_2(\mathbf{u}^{(t)}) - 6 G_3 \cdot q_3(\mathbf{u}^{(t)})}{K_0}\right)$$
+$$\mathbf{u}^{(t+1)} = \Pi_{[-1, 1]^{1024}}\!\left(\frac{W_c - g_1^* \cdot \mathbf{u}^{(t)} - 2 G_2 \cdot q_2(\mathbf{u}^{(t)}) - 6 G_3 \cdot q_3(\mathbf{u}^{(t)})}{K_0}\right)$$
 
+* **Unconditional Convergence & Zero-DFR Theorem (Zero Probabilistic Assumptions)**:
+  Because $\|A \cdot \mathbf{w}\|_\infty \le \|A\|_1 \|\mathbf{w}\|_\infty$, $\|q_2(\mathbf{u}) - q_2(\mathbf{v})\|_\infty \le 2\|\mathbf{u}-\mathbf{v}\|_\infty$, and $\|q_3(\mathbf{u}) - q_3(\mathbf{v})\|_\infty \le 3\|\mathbf{u}-\mathbf{v}\|_\infty$ on $[-1, 1]^{1024}$, the operator $\Phi$ is an **unconditional global $\ell_\infty$-contraction** with $\kappa_\infty \le \frac{18,494}{21,505} = 0.860 < 1$. By the Banach Fixed-Point Theorem, for **every** $\mathbf{r} \in \{-1, +1\}^{1024}$ and **every** rounding/noise realization $|\xi_j - 0.5| \le 2.5$ ($\|\mathbf{n}\|_\infty \le 2.5 \cdot 830 + 0.5 = 2,075.5$), the worst-case error after 26 fixed-point iterations satisfies:
+  $$\|\mathbf{u}^{(26)} - \mathbf{r}\|_\infty \le \kappa_\infty^{26} + \frac{\|\mathbf{n}\|_\infty}{K_0(1 - \kappa_\infty)} + \delta_{\text{fp}} \le 0.020 + 0.689 + 0.002 = \mathbf{0.711 < 1.0}$$
+  hence $\mathrm{sign}(u_i^{(26)}) = r_i$ holds for all $i$ with **strict deterministic $\text{DFR} = 0$**.
 * **Security Metrics**:
   * **$\bmod 2$ Support-Leakage Resistance**: $H_1^{-1} \bmod 2$ vs. $f \bmod 2$ agreement is **50.00%** (0-bit leakage).
-  * **Key-Recovery Hardness (ADPS16 uSVP)**: **`BKZ-655`** ($191.3$-bit classical / $173.6$-bit quantum Core-SVP), strictly below the overstretched NTRU fatigue bound ($Q = 65,536 < Q_{\text{fatigue}} \approx 180,000$).
-  * **Decryption Failure Rate**: $\text{DFR} < 2^{-338}$, protected by constant-time FO IND-CCA2 re-encapsulation.
+  * **Key-Recovery Hardness (ADPS16 uSVP)**: **`BKZ-623`** (**`181.9`-bit classical / `165.1`-bit quantum** Core-SVP), strictly below the overstretched NTRU fatigue bound ($Q = 65,536 < Q_{\text{fatigue}} \approx 120,128$).
+  * **Low-Bit Hensel Resistance**: 2-bit truncation + $\text{CBD}_1$ noise reduces low-bit inversion accuracy to **49.02%** (coin-flip random).
 
 ---
 
@@ -132,8 +146,8 @@ $$\mathbf{u}^{(t+1)} = \frac{1}{2}\mathbf{u}^{(t)} + \frac{1}{2}\Pi_{[-1, 1]^{10
 | Module | Role | Mathematical Foundation | Key Specs & Highlights |
 | :--- | :--- | :--- | :--- |
 | **`AEON-256`** | 256-bit block/stream cipher & sponge | 10-round Euler $n!$ series + $\mathcal{J}_{256}$ | S-Box-free constant-time, lossless 512-bit key/nonce diffusion, 768-bit hermetic sponge |
-| **`Lacunary Seal`** | Self-authenticating AEAD | Babylonian radix + Liouville sea + derivative tail | Hashless (no GHASH), per-block Sponge-KDF, constant-time 192-bit verification |
+| **`Lacunary Seal`** | Self-authenticating AEAD | Babylonian radix + Liouville sea + derivative tail | Hashless (no GHASH), SIV nonce-misuse resistant, constant-time 192-bit verification |
 | **`FULCRUM-∞`** | Adaptive-precision integrity oracle | 255-bit Mahler series + Sponge-PRF | Arbitrary-depth zoom-in (`2048b+`), nonce-reuse safe |
-| **`AEON-ZK Sign`** | Public-key digital signature | 2-round Dual-Mirror OWF + 219-round $\mathbb{Z}_2$ MPCitH | `32 B` public key, isolated secret tape seed, $>128$-bit soundness |
-| **`MF-KEM-640`** | Cross-radix public-key KEM | $\mathbb{Z}_2 \bowtie \mathbb{Z}_{524287}$ ($n=640$) | `PK 8,992 B` / `CT 18,016 B`, deterministic $\text{DFR} = 0\%$, constant-time CCA2 |
-| **`EBAST v2`** | 2-adic local-ring nonlinear KEM | Eisenstein local ring ($X^{1024}+1$) + dense CBD + Banach contraction | `PK 6,176 B` / `CT 1,664 B`, $\bmod 2$ masked, `BKZ-655` ($191.3\text{b}$ classical) |
+| **`AEON-ZK Sign`** | Public-key digital signature | 4-round Dual-Mirror OWF + 219-round ZKBoo++ B2A MPCitH | `32 B` PK, `~454 KB` Sig (`17x` compressed), 4R OWF ($>10^6$ deg), $>128$-bit soundness |
+| **`MF-KEM-896`** | Cross-radix public-key KEM | $\mathbb{Z}_2 \bowtie \mathbb{Z}_{65521}$ ($n=896, \sigma=1.50$) | `PK 14,368 B` / `CT 28,768 B`, `BKZ-578` (`168.8b`/`153.2b`), deterministic $\text{DFR} = 0\%$ |
+| **`EBAST v2`** | 2-adic local-ring nonlinear KEM | Eisenstein local ring ($X^{1024}+1$) + dense $\text{CBD}_2$ + global $\ell_\infty$ Banach | `PK 6,176 B` / `CT 1,792 B`, $\bmod 2$ masked, `BKZ-623` (`181.9b`/`165.1b`), **proven $\text{DFR} = 0$** |

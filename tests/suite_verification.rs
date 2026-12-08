@@ -98,22 +98,33 @@ fn test_aeon_zk_signature() {
     let msg = b"Authorize transcendental ledger state transition #1";
 
     let sig = sk.sign_with_rounds(msg, 24);
+    assert!(sig.byte_len() < 500_000, "Compressed 4-round signature must be < 500 KB, got {}", sig.byte_len());
     assert!(pk.verify(msg, &sig).is_ok());
     assert!(pk.verify(b"Authorize transcendental ledger state transition #2", &sig).is_err());
 
-    let mut bad_sig = sig.clone();
-    bad_sig.rounds[0].y_shares[0] = bad_sig.rounds[0].y_shares[0].wrapping_add(U256::ONE);
-    assert!(pk.verify(msg, &bad_sig).is_err());
+    let mut bad_nl = sig.clone();
+    bad_nl.rounds[0].next_nonlinear_outputs[0] =
+        bad_nl.rounds[0].next_nonlinear_outputs[0].wrapping_add(U256::ONE);
+    assert!(pk.verify(msg, &bad_nl).is_err());
+
+    let mut bad_b2a = sig.clone();
+    bad_b2a.rounds[0].next_b2a_outputs[0] =
+        bad_b2a.rounds[0].next_b2a_outputs[0] ^ U256::ONE;
+    assert!(pk.verify(msg, &bad_b2a).is_err());
+
+    let mut bad_seed = sig.clone();
+    bad_seed.rounds[0].seed_e[0] ^= 0x01;
+    assert!(pk.verify(msg, &bad_seed).is_err());
 }
 
 #[test]
 fn test_mf_kem_and_ebast_kem_duo() {
-    // 1. MF-KEM (n = 640 full security dimension)
+    // 1. MF-KEM (n = 896, Q = 65521, sigma = 1.50 -> 168.8b classical / 153.2b quantum, 0% DFR)
     let (mf_pk, mf_sk) = MfKem256::keygen_from_seed(&[0x12; 32]);
-    assert_eq!(mf_pk.to_packed_bytes().len(), 8992);
+    assert_eq!(mf_pk.to_packed_bytes().len(), 14368);
     for i in 0..5u8 {
         let (ct, k_enc) = MfKem256::encaps_deterministic(&mf_pk, &[i; 32]);
-        assert_eq!(ct.to_packed_bytes().len(), 18016);
+        assert_eq!(ct.to_packed_bytes().len(), 28768);
         let k_dec = MfKem256::decaps(&mf_sk, &ct).unwrap();
         assert_eq!(k_enc, k_dec);
 
@@ -123,12 +134,12 @@ fn test_mf_kem_and_ebast_kem_duo() {
         assert_ne!(k_enc, k_fb);
     }
 
-    // 2. EBAST v2 Eisenstein-Euler-Banach Local-Ring Non-Linear KEM (d = 1024)
+    // 2. EBAST v2 Eisenstein-Euler-Banach Local-Ring Non-Linear KEM (d = 1024, proven DFR = 0)
     let (eb_pk, eb_sk) = EbastKem::keygen_from_seed(&[0x34; 32]);
     assert_eq!(eb_pk.byte_len(), 6176);
     for i in 1..=10u8 {
         let (ct, k_enc) = EbastKem::encaps_deterministic(&eb_pk, &[i; 32]);
-        assert_eq!(ct.to_bytes().len(), 1664);
+        assert_eq!(ct.to_bytes().len(), 1792);
         let k_dec = EbastKem::decaps(&eb_sk, &ct).unwrap();
         assert_eq!(k_enc, k_dec);
 

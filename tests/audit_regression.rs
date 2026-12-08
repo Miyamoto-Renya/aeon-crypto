@@ -32,8 +32,8 @@ fn audit_1_zk_sign_secret_seed_isolation_and_219_round_enforcement() {
     let mut pub_rng = TranscendentalRng::from_seed(&sig.salt, 0x5A4B_5345_4352);
     let guessed_seed = pub_rng.next_u256().to_le_bytes();
     for ro in &sig.rounds {
-        assert_ne!(ro.view_e.party_seed, guessed_seed);
-        assert_ne!(ro.view_next.party_seed, guessed_seed);
+        assert_ne!(ro.seed_e, guessed_seed);
+        assert_ne!(ro.seed_next, guessed_seed);
     }
 }
 
@@ -115,7 +115,7 @@ fn audit_4_fulcrum_full_256bit_entropy_and_nonce_reuse_safety() {
 }
 
 #[test]
-fn audit_5_sponge_padding_and_mf_kem_640_dimension() {
+fn audit_5_sponge_padding_and_mf_kem_896_security_parameters() {
     // Multi-rate padding injectivity check
     let h_empty = AeonSponge::hash_u256(1, b"");
     let h_zero = AeonSponge::hash_u256(1, &[0u8]);
@@ -123,21 +123,24 @@ fn audit_5_sponge_padding_and_mf_kem_640_dimension() {
     assert_ne!(h_empty, h_zero);
     assert_ne!(h_zero, h_32);
 
-    // Verify MF-KEM dimension is 640
-    assert_eq!(aeon_crypto::asymmetric::MF_DIM_N, 640);
+    // Verify upgraded MF-KEM parameters (n = 896, Q = 65521 -> 168.8b classical / 153.2b quantum, 0% DFR)
+    assert_eq!(aeon_crypto::asymmetric::MF_DIM_N, 896);
+    assert_eq!(aeon_crypto::asymmetric::MF_Q_MOD, 65_521);
     let (pk, sk) = MfKem256::keygen_from_seed(&[0xFE; 32]);
+    assert_eq!(pk.to_packed_bytes().len(), 14_368);
     let (ct, ss1) = MfKem256::encaps(&pk).unwrap();
+    assert_eq!(ct.to_packed_bytes().len(), 28_768);
     let ss2 = MfKem256::decaps(&sk, &ct).unwrap();
     assert_eq!(ss1, ss2);
 }
 
 #[test]
-fn audit_6_owf_2round_blocks_both_ends_lifting_and_link_tamper() {
-    assert_eq!(OWF_ROUNDS, 2);
+fn audit_6_owf_4round_blocks_both_ends_lifting_and_aux_tamper() {
+    assert_eq!(OWF_ROUNDS, 4);
 
     // 1. Prove that flipping middle bits (127, 128) affects even the lowest 8 bits (including bit 0)
-    // of PK = F_2(F_1(SK)), destroying the 1-round both-ends simultaneous lifting attack!
-    let mut rng = TranscendentalRng::from_seed(&[0x22; 32], 0x4F57_4632);
+    // of PK = F_4(F_3(F_2(F_1(SK)))) + SK, destroying the 1-round both-ends simultaneous lifting attack!
+    let mut rng = TranscendentalRng::from_seed(&[0x22; 32], 0x4F57_4634);
     for mid_bit in [127usize, 128usize] {
         let mut lsb_flips = 0u32;
         let mut low8_changed = 0u32;
@@ -173,17 +176,20 @@ fn audit_6_owf_2round_blocks_both_ends_lifting_and_link_tamper() {
         );
     }
 
-    // 2. Verify tampering with Round 1 -> Round 2 linkage (`aux_link_r`) fails verification
+    // 2. Verify tampering with Party 2's mirrored witness auxiliary share fails verification
     let sk = ZkSecretKey::from_seed([0xCD; 32]);
     let pk = sk.public_key();
-    let msg = b"2-round linkage integrity test";
+    let msg = b"4-round linkage integrity test";
     let sig = sk.sign(msg);
     assert!(pk.verify(msg, &sig).is_ok());
 
     let mut tampered = sig.clone();
-    if let Some(ro) = tampered.rounds.iter_mut().find(|r| r.view_e.aux_link_r.is_some()) {
-        ro.view_e.aux_link_r = ro.view_e.aux_link_r.map(|v| v.wrapping_add(U256::ONE));
-    }
+    let ro = tampered
+        .rounds
+        .iter_mut()
+        .find(|r| r.aux_p2.is_some())
+        .expect("at least one round opens party 2");
+    ro.aux_p2.as_mut().unwrap()[1] = ro.aux_p2.as_ref().unwrap()[1].wrapping_add(U256::ONE);
     assert!(pk.verify(msg, &tampered).is_err());
 }
 
@@ -191,7 +197,7 @@ fn audit_6_owf_2round_blocks_both_ends_lifting_and_link_tamper() {
 fn audit_7_ebast_v2_eisenstein_trapdoor_and_low_bit_indistinguishability() {
     assert_eq!(EBAST_RING_DIM, 1024);
     assert_eq!(EBAST_PK_BYTES, 6176);
-    assert_eq!(EBAST_CT_BYTES, 1664);
+    assert_eq!(EBAST_CT_BYTES, 1792);
 
     let (pk, sk) = EbastKem::keygen_from_seed(&[0x73; 32]);
     let pk_bytes = pk.to_packed_bytes();
@@ -352,4 +358,117 @@ fn audit_9_lacunary_siv_nonce_misuse_and_splice_resistance() {
             "Cross-message splice at block {blk} under reused nonce must be rejected!"
         );
     }
+}
+
+#[test]
+fn audit_10_ebast_v2_unconditional_deterministic_banach_convergence_gate() {
+    use aeon_crypto::asymmetric::{EBAST_MAX_L1_F, EBAST_MAX_LIPSCHITZ_NUM};
+    // Verify across 16 independent keypairs that EVERY generated key strictly satisfies
+    // all three inequalities of the unconditional deterministic l_inf Banach contraction theorem:
+    //   1) ||f||_1 <= 830
+    //   2) ||g1*||_1 + 4||G2||_1 + 18||G3||_1 <= 18494 (kappa_inf <= 0.860 < 1)
+    //   3) K_0 + ||g1*||_1 + 2||G2||_1 + 6||G3||_1 + 3||f||_1 < 32768 (zero wrap-around)
+    for k in 0..16u8 {
+        let (_pk, sk) = EbastKem::keygen_from_seed(&[k.wrapping_add(0xA0); 32]);
+        let (l1_f, lip_num, raw_max) = sk.banach_contraction_invariants();
+        assert!(l1_f <= EBAST_MAX_L1_F, "Key {k}: ||f||_1 = {l1_f} > {EBAST_MAX_L1_F}");
+        assert!(
+            lip_num <= EBAST_MAX_LIPSCHITZ_NUM,
+            "Key {k}: lip_num = {lip_num} > {EBAST_MAX_LIPSCHITZ_NUM} (kappa_inf > 0.860)"
+        );
+        assert!(raw_max < 32_768, "Key {k}: raw_max = {raw_max} >= 32768 (wrap-around risk!)");
+    }
+}
+
+#[test]
+fn audit_11_zk_sign_4round_b2a_compression_and_tamper_rejection() {
+    assert_eq!(OWF_ROUNDS, 4);
+    let sk_seed = [0x9E; 32];
+    let sk = ZkSecretKey::from_seed(sk_seed);
+    let pk = sk.public_key();
+    let msg = b"AEON-ZK 4-round B2A ZKBoo++ compression & soundness audit";
+
+    let sig = sk.sign(msg);
+    assert_eq!(sig.rounds.len(), MIN_ZK_ROUNDS);
+    assert!(pk.verify(msg, &sig).is_ok());
+
+    // 1. Verify ~16.5x signature size compression (~465 KB instead of old ~7.7 MB)
+    let sz = sig.byte_len();
+    assert!(
+        (440_000..=490_000).contains(&sz),
+        "Expected compact 4-round signature in 440..=490 KB range, got {sz} bytes"
+    );
+
+    // 2. Verify all 3 challenge branches (0, 1, 2) appear and `aux_p2` presence strictly matches
+    let mut chal_counts = [0usize; 3];
+    for ro in &sig.rounds {
+        chal_counts[ro.opened_challenge as usize] += 1;
+        assert_eq!(ro.aux_p2.is_some(), ro.opened_challenge != 0);
+        assert_eq!(ro.next_b2a_outputs.len(), 16);
+        assert_eq!(ro.next_nonlinear_outputs.len(), 44);
+    }
+    assert!(chal_counts.iter().all(|&c| c > 40), "Unbalanced Fiat-Shamir challenges: {chal_counts:?}");
+
+    // 3. Exhaustive tamper rejection across every single RoundOpening field
+    // 3a. Mutate `seed_e`
+    let mut t = sig.clone();
+    t.rounds[0].seed_e[15] ^= 0x80;
+    assert!(pk.verify(msg, &t).is_err());
+
+    // 3b. Mutate `seed_next`
+    let mut t = sig.clone();
+    t.rounds[1].seed_next[31] ^= 0x01;
+    assert!(pk.verify(msg, &t).is_err());
+
+    // 3c. Mutate `aux_p2` (SK share and each OWF round's mirrored witness share)
+    let p2_idx = sig.rounds.iter().position(|r| r.aux_p2.is_some()).unwrap();
+    for slot in 0..5 {
+        let mut t = sig.clone();
+        t.rounds[p2_idx].aux_p2.as_mut().unwrap()[slot].flip_bit(0);
+        assert!(pk.verify(msg, &t).is_err(), "aux_p2[{slot}] tamper must fail");
+    }
+
+    // 3d. Strip `aux_p2` when required, or inject `aux_p2` when `e == 0`
+    let mut t = sig.clone();
+    t.rounds[p2_idx].aux_p2 = None;
+    assert!(pk.verify(msg, &t).is_err());
+
+    let p0_idx = sig.rounds.iter().position(|r| r.opened_challenge == 0).unwrap();
+    let mut t = sig.clone();
+    t.rounds[p0_idx].aux_p2 = Some([U256::ZERO; 5]);
+    assert!(pk.verify(msg, &t).is_err());
+
+    // 3e. Mutate B2A `u_en`, B2A `w_en` (low bit + illegal bit 255 canonical guard)
+    let mut t = sig.clone();
+    t.rounds[2].next_b2a_outputs[0].flip_bit(0);
+    assert!(pk.verify(msg, &t).is_err());
+
+    let mut t = sig.clone();
+    t.rounds[2].next_b2a_outputs[1].flip_bit(0);
+    assert!(pk.verify(msg, &t).is_err());
+
+    let mut t = sig.clone();
+    t.rounds[2].next_b2a_outputs[1].flip_bit(255); // bit 255 of `w` must be 0
+    assert!(pk.verify(msg, &t).is_err());
+
+    // 3f. Mutate nonlinear gate outputs (first and last gate of round 4)
+    for g in [0usize, 43] {
+        let mut t = sig.clone();
+        t.rounds[3].next_nonlinear_outputs[g] =
+            t.rounds[3].next_nonlinear_outputs[g].wrapping_add(U256::ONE);
+        assert!(pk.verify(msg, &t).is_err(), "nl gate {g} tamper must fail");
+    }
+
+    // 3g. Mutate `unopened_commitment`, `opened_challenge`, and `salt`
+    let mut t = sig.clone();
+    t.rounds[4].unopened_commitment[0] ^= 0x01;
+    assert!(pk.verify(msg, &t).is_err());
+
+    let mut t = sig.clone();
+    t.rounds[4].opened_challenge = (t.rounds[4].opened_challenge + 1) % 3;
+    assert!(pk.verify(msg, &t).is_err());
+
+    let mut t = sig.clone();
+    t.salt[0] ^= 0x01;
+    assert!(pk.verify(msg, &t).is_err());
 }
